@@ -87,7 +87,7 @@ print(outliers.to_markdown())
 
 ![Model-Free Explainability and Sentence Outliers](assets/explainability_pair_and_outliers.png)
 
-### 4. Positional Stylometric Spectrograms
+### 4. Positional Stylometric Spectrograms (`v0.2` Geometry Upgrades)
 
 ```python
 import zerostylo
@@ -95,10 +95,22 @@ import zerostylo
 struct_names = zerostylo.spectrogram_structural_names()  # 23 built-in structural rows
 words = ["the", "and", "but", "however", "i"]
 soft = zerostylo.extract_spectrogram_soft_batch(
-    docs, words=words, morph_suffixes=[], morph_prefixes=[], unit="sentence", n_bins=8
+    docs,
+    words=words,
+    morph_suffixes=[],
+    morph_prefixes=[],
+    unit="sentence",
+    n_bins=8,
+    x_scale="dual_edge_log",  # default "linear_char" preserves v0.1 parity
 )
-# Also available: 3-scale (sentence + clause + post) spectrograms
-pu_3scale, lm_3scale = zerostylo.extract_spectrogram_3scale_batch(docs, words, [], [], n_bins=8)
+# Also available: "linear_tok", "chebyshev_char", "polar_2d_fan",
+# 3-scale (sentence + clause + post) spectrograms, and polar rigidity:
+csr, rigidity_scalars = zerostylo.extract_polar_rigidity_batch(
+    docs, words=words, morph_suffixes=[], morph_prefixes=[]
+)
+pu_3scale, lm_3scale = zerostylo.extract_spectrogram_3scale_batch(
+    docs, words, [], [], n_bins=8, x_scale="dual_edge_log"
+)
 ```
 
 ![Positional Stylometric Spectrograms](assets/positional_spectrogram.png)
@@ -137,6 +149,8 @@ Self-contained scripts using synthetic English & Slovenian samples in `examples/
 | `examples/05_spectrogram_and_plots.py` | Regenerates all README showcase PNGs in `assets/` (optional `matplotlib`) |
 | `examples/06_corpus_index_and_crosscheck.py` | `CorpusIndex` persistence, one-to-many search & Mutual-#1 alias cross-check |
 | `examples/07_windowed_ai_annotation.py` | Windowed AI-regularity & style-shift scan with final annotated document output (`--plot` optional) |
+| `examples/08_within_author_whitening_and_fw_bigrams.py` | *Delo* v2.1 recipe: `Bigrams_FW` (`fit/transform_fw_masked_bigrams`) + `WithinAuthorWhitener` |
+| `examples/09_spectrogram_geometry_and_flow_distillations.py` | `H99` `dual_edge_log`/`polar_2d_fan`, polar rigidity `R_f`, `length_residualize`, `conditional_knn_spread`, `intra_doc_dispersion` |
 
 ```bash
 python examples/01_authorship_attribution.py

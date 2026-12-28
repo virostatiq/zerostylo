@@ -22,6 +22,7 @@ from zerostylo._zerostylo import (
     extract_fixed_vocab_counts,
     extract_gender_v2_batch,
     extract_gender_v2_streams,
+    extract_polar_rigidity_batch,
     extract_prosodic_batch,
     extract_prosodic_features,
     extract_region_batch,
@@ -30,6 +31,8 @@ from zerostylo._zerostylo import (
     extract_shuffle_excess_batch,
     extract_spectrogram_3scale_batch,
     extract_spectrogram_soft_batch,
+    fit_fw_masked_bigrams,
+    polar_rigidity_scalar_names,
     spectrogram_structural_names,
     fit_standard_scaler_rs,
     fit_tfidf_vocab_rs,
@@ -45,18 +48,28 @@ from zerostylo._zerostylo import (
     standardize_clip_l2_rs,
     symz_matrix,
     symz_topk,
+    transform_fw_masked_bigrams_batch,
     transform_tfidf_batch_rs,
     zscore_by_corpus,
 )
 from zerostylo.explain import (
+    ChunkDispersion,
+    DispersionReport,
     FeatureContribution,
     OutlierReport,
     PairExplanation,
     SentenceOutlier,
+    WithinAuthorWhitener,
     compute_conflict_score,
+    conditional_knn_spread,
     describe_feature,
     explain_outliers,
     explain_pair,
+    fuse_symz_scores,
+    intra_doc_dispersion,
+    length_residualize,
+    punct_vs_syntax_divergence,
+    whiten_within_author,
 )
 from zerostylo.index import CorpusIndex, CrossCheckPair, QueryHit
 from zerostylo.vocabs import list_vocabs, load_vocab, vocab_path
@@ -73,7 +86,7 @@ transform_tfidf_batch = transform_tfidf_batch_rs
 fit_standard_scaler = fit_standard_scaler_rs
 standardize_clip_l2 = standardize_clip_l2_rs
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"
 
 __all__ = [
     "__version__",
@@ -92,6 +105,8 @@ __all__ = [
     "compute_mattr",
     "compute_cadence_stats",
     "extract_fixed_vocab_counts",
+    "fit_fw_masked_bigrams",
+    "transform_fw_masked_bigrams_batch",
     # Prosody & forensic spans
     "extract_prosodic_features",
     "extract_prosodic_batch",
@@ -109,6 +124,8 @@ __all__ = [
     "extract_spectrogram_soft_batch",
     "extract_spectrogram_3scale_batch",
     "spectrogram_structural_names",
+    "extract_polar_rigidity_batch",
+    "polar_rigidity_scalar_names",
     # TF-IDF (clean + legacy aliases)
     "fit_tfidf_vocab",
     "transform_tfidf_batch",
@@ -146,15 +163,24 @@ __all__ = [
     "list_vocabs",
     "load_vocab",
     "vocab_path",
-    # Explainability
+    # Explainability & v0.2 distillations
     "FeatureContribution",
     "PairExplanation",
     "SentenceOutlier",
     "OutlierReport",
+    "ChunkDispersion",
+    "DispersionReport",
+    "WithinAuthorWhitener",
     "compute_conflict_score",
     "describe_feature",
     "explain_pair",
     "explain_outliers",
+    "whiten_within_author",
+    "length_residualize",
+    "punct_vs_syntax_divergence",
+    "conditional_knn_spread",
+    "intra_doc_dispersion",
+    "fuse_symz_scores",
     # Corpus index & cross-checking
     "CorpusIndex",
     "QueryHit",

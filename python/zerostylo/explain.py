@@ -152,8 +152,37 @@ def compute_conflict_score(
     }
 
 
+_RIGIDITY_LABELS: dict[str, tuple[str, str]] = {
+    "r_weighted_mean": (
+        "Higher weighted positional rigidity (more positionally locked)",
+        "Lower weighted positional rigidity (freer word placement)",
+    ),
+    "r_unweighted_mean": (
+        "Higher mean positional rigidity across active features",
+        "Lower mean positional rigidity across active features",
+    ),
+    "r_std": (
+        "Wider spread of positional rigidity across features",
+        "More uniform positional rigidity across features",
+    ),
+}
+
+
 def describe_feature(name: str, direction: str = "HIGH") -> str:
     """Deterministically decode a feature name into plain language."""
+    if name in _RIGIDITY_LABELS:
+        hi, lo = _RIGIDITY_LABELS[name]
+        if direction == "HIGH":
+            return hi
+        if direction == "LOW":
+            return lo
+        return f"Diverges on {name}"
+
+    if name.startswith("fw_bg:"):
+        bg = name[6:].replace("<MASK>", "[content]")
+        verb = "Overuses" if direction == "HIGH" else ("Avoids" if direction == "LOW" else "Diverges on")
+        return f"{verb} function-word bigram `{bg}`"
+
     if name in _DENSE_LABELS:
         hi, lo = _DENSE_LABELS[name]
         if direction == "HIGH":
@@ -478,3 +507,545 @@ def explain_outliers(
             break
 
     return OutlierReport(n_sentences=n_sents, z_threshold=z_threshold, outliers=outliers)
+
+
+# ---------------------------------------------------------------------------
+# v0.2 Attribution & Model-Free Flow-JEPA Distillations
+# ---------------------------------------------------------------------------
+
+
+def _row_l2_normalize(x: np.ndarray, eps: float = 1e-12) -> np.ndarray:
+    arr = np.asarray(x, dtype=np.float64)
+    if arr.ndim == 1:
+        nrm = float(np.linalg.norm(arr))
+        return arr / nrm if nrm > eps else arr
+    norms = np.linalg.norm(arr, axis=1, keepdims=True)
+    safe = np.where(norms > eps, norms, 1.0)
+    out = np.where(norms > eps, arr / safe, 0.0)
+    return out
+
+
+class WithinAuthorWhitener:
+    """Reference-only within-author shrinkage covariance whitening.
+
+    Fits pooled within-author covariance ``Sigma_W`` strictly on reference docs,
+    regularizes ``Sigma_lambda = (1 - shrink) * Sigma_W + shrink * (tr(Sigma_W)/d) * I``,
+    and projects ``x' = Sigma_lambda^{-1/2} (x - mu_ref)`` (optionally L2-normalized).
+    """
+
+    def __init__(
+        self,
+        *,
+        shrink: float = 0.25,
+        sqrt_rates: bool = False,
+        eps: float = 1e-6,
+    ) -> None:
+        if not (0.0 <= shrink <= 1.0):
+            raise ValueError(f"shrink must be in [0, 1], got {shrink}")
+        self.shrink = float(shrink)
+        self.sqrt_rates = bool(sqrt_rates)
+        self.eps = float(eps)
+        self.mu_ref_: np.ndarray | None = None
+        self.whitening_matrix_: np.ndarray | None = None
+        self.n_authors_with_pairs_: int = 0
+
+    def _prep(self, x: np.ndarray) -> np.ndarray:
+        arr = np.asarray(x, dtype=np.float64)
+        if arr.ndim != 2:
+            raise ValueError(f"Expected 2D array [N, D], got shape {arr.shape}")
+        if self.sqrt_rates:
+            arr = np.sqrt(np.maximum(arr, 0.0))
+        return arr
+
+    def fit(self, X: np.ndarray, author_ids: Sequence[Any]) -> "WithinAuthorWhitener":
+        mat = self._prep(X)
+        n, d = mat.shape
+        if len(author_ids) != n:
+            raise ValueError(
+                f"author_ids length ({len(author_ids)}) must match X rows ({n})"
+            )
+        if n == 0 or d == 0:
+            raise ValueError("Cannot fit WithinAuthorWhitener on an empty matrix.")
+
+        self.mu_ref_ = mat.mean(axis=0)
+        groups: dict[Any, list[int]] = {}
+        for i, aid in enumerate(author_ids):
+            groups.setdefault(aid, []).append(i)
+
+        residuals: list[np.ndarray] = []
+        n_paired_authors = 0
+        for idxs in groups.values():
+            if len(idxs) >= 2:
+                sub = mat[idxs]
+                residuals.append(sub - sub.mean(axis=0, keepdims=True))
+                n_paired_authors += 1
+
+        self.n_authors_with_pairs_ = n_paired_authors
+        if residuals:
+            r_mat = np.vstack(residuals)
+            denom = float(max(r_mat.shape[0], 1))
+            sigma_w = (r_mat.T @ r_mat) / denom
+        else:
+            centered = mat - self.mu_ref_
+            denom = float(max(n - 1, 1))
+            sigma_w = (centered.T @ centered) / denom
+
+        trace_mean = float(np.trace(sigma_w)) / float(d)
+        if trace_mean <= self.eps:
+            trace_mean = 1.0
+        sigma_reg = (1.0 - self.shrink) * sigma_w + (self.shrink * trace_mean) * np.eye(
+            d, dtype=np.float64
+        )
+        sigma_reg = 0.5 * (sigma_reg + sigma_reg.T)
+        evals, evecs = np.linalg.eigh(sigma_reg)
+        evals = np.maximum(evals, self.eps)
+        inv_sqrt = 1.0 / np.sqrt(evals)
+        self.whitening_matrix_ = (evecs * inv_sqrt) @ evecs.T
+        return self
+
+    def transform(self, X: np.ndarray, *, l2_norm: bool = True) -> np.ndarray:
+        if self.mu_ref_ is None or self.whitening_matrix_ is None:
+            raise RuntimeError("WithinAuthorWhitener must be fitted before transform().")
+        mat = self._prep(X)
+        proj = (mat - self.mu_ref_) @ self.whitening_matrix_
+        if l2_norm:
+            proj = _row_l2_normalize(proj)
+        return np.ascontiguousarray(proj, dtype=np.float32)
+
+    def score_centroids(
+        self,
+        X_query: np.ndarray,
+        X_ref: np.ndarray,
+        author_ids: Sequence[Any],
+    ) -> tuple[list[Any], np.ndarray]:
+        """Project ref & query, build L2-normalized author centroids, return cosine scores."""
+        q_w = self.transform(X_query, l2_norm=True)
+        r_w = self.transform(X_ref, l2_norm=True)
+        if len(author_ids) != r_w.shape[0]:
+            raise ValueError(
+                f"author_ids length ({len(author_ids)}) must match X_ref rows ({r_w.shape[0]})"
+            )
+        groups: dict[Any, list[int]] = {}
+        for i, aid in enumerate(author_ids):
+            groups.setdefault(aid, []).append(i)
+        authors = sorted(groups.keys(), key=lambda x: str(x))
+        centroids = np.vstack([r_w[groups[a]].mean(axis=0) for a in authors])
+        centroids = _row_l2_normalize(centroids).astype(np.float32)
+        scores = np.ascontiguousarray(q_w @ centroids.T, dtype=np.float32)
+        return authors, scores
+
+
+def whiten_within_author(
+    X: np.ndarray,
+    author_ids: Sequence[Any],
+    *,
+    shrink: float = 0.25,
+    sqrt_rates: bool = False,
+    X_query: np.ndarray | None = None,
+) -> (
+    tuple[np.ndarray, WithinAuthorWhitener]
+    | tuple[np.ndarray, np.ndarray, WithinAuthorWhitener]
+):
+    """Fit ``WithinAuthorWhitener`` on reference ``X`` and return whitened vector(s)."""
+    whitener = WithinAuthorWhitener(shrink=shrink, sqrt_rates=sqrt_rates).fit(
+        X, author_ids
+    )
+    x_w = whitener.transform(X, l2_norm=True)
+    if X_query is not None:
+        return x_w, whitener.transform(X_query, l2_norm=True), whitener
+    return x_w, whitener
+
+
+def length_residualize(
+    scores: np.ndarray | Sequence[float],
+    n_words: np.ndarray | Sequence[float],
+    mean_sent_len: np.ndarray | Sequence[float] | None = None,
+    *,
+    fit_mask: np.ndarray | Sequence[bool] | None = None,
+) -> tuple[np.ndarray, np.ndarray]:
+    """OLS-residualize scores against ``[1, log1p(n_words)(, mean_sent_len)]``."""
+    y = np.asarray(scores, dtype=np.float64).ravel()
+    nw = np.asarray(n_words, dtype=np.float64).ravel()
+    if y.shape != nw.shape:
+        raise ValueError(f"scores ({y.shape}) and n_words ({nw.shape}) must match.")
+    cols = [np.ones_like(y), np.log1p(np.maximum(nw, 0.0))]
+    if mean_sent_len is not None:
+        msl = np.asarray(mean_sent_len, dtype=np.float64).ravel()
+        if msl.shape != y.shape:
+            raise ValueError(
+                f"mean_sent_len ({msl.shape}) must match scores ({y.shape})."
+            )
+        cols.append(msl)
+    design = np.column_stack(cols)
+    if fit_mask is not None:
+        mask = np.asarray(fit_mask, dtype=bool).ravel()
+        if mask.shape != y.shape:
+            raise ValueError(f"fit_mask ({mask.shape}) must match scores ({y.shape}).")
+        if not np.any(mask):
+            raise ValueError("fit_mask must contain at least one True entry.")
+        beta, _, _, _ = np.linalg.lstsq(design[mask], y[mask], rcond=None)
+    else:
+        beta, _, _, _ = np.linalg.lstsq(design, y, rcond=None)
+    resid = y - design @ beta
+    return resid, beta
+
+
+def punct_vs_syntax_divergence(
+    pu_a: np.ndarray | Sequence[float],
+    lm_a: np.ndarray | Sequence[float],
+    pu_b: np.ndarray | Sequence[float],
+    lm_b: np.ndarray | Sequence[float],
+    *,
+    metric: Literal["cosine", "l1"] = "cosine",
+    eps: float = 1e-6,
+    threshold: float = 0.05,
+) -> dict[str, Any]:
+    """Compare punctuation-on vs. lexical/morphological distances for a pair or batch."""
+    pa = np.asarray(pu_a, dtype=np.float64)
+    pb = np.asarray(pu_b, dtype=np.float64)
+    la = np.asarray(lm_a, dtype=np.float64)
+    lb = np.asarray(lm_b, dtype=np.float64)
+    if pa.shape != pb.shape or la.shape != lb.shape:
+        raise ValueError("Paired punctuation and syntax arrays must have matching shapes.")
+
+    single = pa.ndim == 1
+    if single:
+        pa, pb, la, lb = pa[None, :], pb[None, :], la[None, :], lb[None, :]
+    elif pa.ndim != 2 or la.ndim != 2 or pa.shape[0] != la.shape[0]:
+        raise ValueError("Inputs must be 1D vectors or 2D [N, D] batches with matching N.")
+
+    if metric == "cosine":
+        pa_n, pb_n = _row_l2_normalize(pa), _row_l2_normalize(pb)
+        la_n, lb_n = _row_l2_normalize(la), _row_l2_normalize(lb)
+        pu_dist = 1.0 - np.sum(pa_n * pb_n, axis=1)
+        lm_dist = 1.0 - np.sum(la_n * lb_n, axis=1)
+    elif metric == "l1":
+        pu_dist = np.mean(np.abs(pa - pb), axis=1)
+        lm_dist = np.mean(np.abs(la - lb), axis=1)
+    else:
+        raise ValueError(f"Unsupported metric {metric!r}; expected 'cosine' or 'l1'.")
+
+    div = pu_dist - lm_dist
+    ratio = (pu_dist + eps) / (lm_dist + eps)
+
+    def _diag(d: float) -> str:
+        if d > threshold:
+            return "orthographic_shift"
+        if d < -threshold:
+            return "syntactic_shift"
+        return "balanced"
+
+    if single:
+        d_val = float(div[0])
+        return {
+            "pu_dist": float(pu_dist[0]),
+            "lm_dist": float(lm_dist[0]),
+            "divergence": d_val,
+            "ratio": float(ratio[0]),
+            "diagnosis": _diag(d_val),
+        }
+    return {
+        "pu_dist": pu_dist.astype(np.float32),
+        "lm_dist": lm_dist.astype(np.float32),
+        "divergence": div.astype(np.float32),
+        "ratio": ratio.astype(np.float32),
+        "diagnosis": [_diag(float(d)) for d in div],
+    }
+
+
+def conditional_knn_spread(
+    what_vecs: np.ndarray,
+    where_vecs: np.ndarray,
+    *,
+    query_what: np.ndarray | None = None,
+    query_where: np.ndarray | None = None,
+    k: int = 16,
+    exclude_self: bool = True,
+) -> dict[str, np.ndarray]:
+    """Model-free Flow-JEPA analogue using streaming Rust ``symz_topk`` in ``What`` space.
+
+    Returns ``cond_err`` (distance from query's ``Where`` to its ``What``-neighbors' ``Where``
+    centroid) and ``cond_spread`` (exact O(k·D) mean pairwise cosine distance among those
+    neighbors' ``Where`` vectors).
+    """
+    from zerostylo._zerostylo import symz_topk
+
+    w_pool = np.ascontiguousarray(what_vecs, dtype=np.float32)
+    wh_pool = np.ascontiguousarray(
+        _row_l2_normalize(np.asarray(where_vecs, dtype=np.float64)), dtype=np.float32
+    )
+    if w_pool.ndim != 2 or wh_pool.ndim != 2 or w_pool.shape[0] != wh_pool.shape[0]:
+        raise ValueError("what_vecs and where_vecs must be 2D arrays with equal row counts.")
+    n_pool = w_pool.shape[0]
+    if n_pool < 2:
+        raise ValueError("Need at least 2 pool documents for conditional_knn_spread.")
+
+    is_self_query = query_what is None
+    if is_self_query:
+        q_what = w_pool
+        q_where = wh_pool
+        use_exclude = bool(exclude_self)
+    else:
+        q_what = np.ascontiguousarray(query_what, dtype=np.float32)
+        if query_where is None:
+            raise ValueError("query_where must be provided when query_what is provided.")
+        q_where = np.ascontiguousarray(
+            _row_l2_normalize(np.asarray(query_where, dtype=np.float64)), dtype=np.float32
+        )
+        if q_what.shape[0] != q_where.shape[0]:
+            raise ValueError("query_what and query_where must have equal row counts.")
+        use_exclude = False
+
+    max_k = n_pool - 1 if use_exclude else n_pool
+    k_eff = max(1, min(int(k), max_k))
+    nbr_idx, nbr_scores = symz_topk(q_what, w_pool, k=k_eff, exclude_self=use_exclude)
+    nbr_idx_arr = np.asarray(nbr_idx, dtype=np.int64)
+    nbr_sc_arr = np.asarray(nbr_scores, dtype=np.float32)
+
+    n_q = q_what.shape[0]
+    cond_err = np.zeros(n_q, dtype=np.float32)
+    cond_spread = np.zeros(n_q, dtype=np.float32)
+    for i in range(n_q):
+        wk = wh_pool[nbr_idx_arr[i]].astype(np.float64)
+        cent = _row_l2_normalize(wk.mean(axis=0))
+        cond_err[i] = float(1.0 - np.dot(q_where[i].astype(np.float64), cent))
+        if wk.shape[0] >= 2:
+            s = wk.sum(axis=0)
+            kf = float(wk.shape[0])
+            mean_pair_cos = (float(np.dot(s, s)) - kf) / (kf * (kf - 1.0))
+            cond_spread[i] = float(1.0 - mean_pair_cos)
+        else:
+            cond_spread[i] = 0.0
+
+    return {
+        "cond_err": cond_err,
+        "cond_spread": cond_spread,
+        "neighbor_indices": nbr_idx_arr,
+        "neighbor_scores": nbr_sc_arr,
+    }
+
+
+@dataclass
+class ChunkDispersion:
+    chunk_idx: int
+    n_words: int
+    what_medoid_dist: float
+    where_medoid_dist: float
+    what_where_mismatch: float
+    snippet: str
+
+
+@dataclass
+class DispersionReport:
+    n_chunks: int
+    mean_dispersion: float
+    max_dispersion: float
+    suspect_indices: list[int] = field(default_factory=list)
+    chunks: list[ChunkDispersion] = field(default_factory=list)
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+    def to_markdown(self) -> str:
+        lines = [
+            f"### Intra-Document Dispersion ({self.n_chunks} chunks | "
+            f"mean=`{self.mean_dispersion:.4f}` | max=`{self.max_dispersion:.4f}` | "
+            f"suspects={self.suspect_indices})"
+        ]
+        for c in self.chunks:
+            lines.append(
+                f"- **#{c.chunk_idx}** ({c.n_words}w | what_d=`{c.what_medoid_dist:.4f}` | "
+                f"where_d=`{c.where_medoid_dist:.4f}` | mismatch=`{c.what_where_mismatch:.4f}`): "
+                f"{c.snippet!r}"
+            )
+        return "\n".join(lines)
+
+
+def intra_doc_dispersion(
+    text_or_chunks: str | Sequence[str],
+    *,
+    words: Sequence[str] | None = None,
+    morph_suffixes: Sequence[str] = (),
+    morph_prefixes: Sequence[str] = (),
+    chunk_words: int = 300,
+    stride: int = 150,
+    min_chunk_words: int = 60,
+    x_scale: Literal[
+        "linear_char", "linear_tok", "chebyshev_char", "dual_edge_log", "polar_2d_fan"
+    ] = "dual_edge_log",
+    lang_agnostic: bool = True,
+    max_snippet_chars: int = 120,
+) -> DispersionReport:
+    """Measure chunk-to-medoid dispersion and ``What↔Where`` mismatch inside a document."""
+    from zerostylo._zerostylo import (
+        extract_fixed_vocab_counts,
+        extract_prosodic_batch,
+        extract_spectrogram_soft_batch,
+    )
+
+    if isinstance(text_or_chunks, str):
+        toks = text_or_chunks.split()
+        chunks: list[str] = []
+        if len(toks) <= chunk_words:
+            if toks:
+                chunks.append(" ".join(toks))
+        else:
+            pos = 0
+            step = max(1, int(stride))
+            while pos < len(toks):
+                seg = toks[pos : pos + chunk_words]
+                if len(seg) >= min_chunk_words or not chunks:
+                    chunks.append(" ".join(seg))
+                if pos + chunk_words >= len(toks):
+                    break
+                pos += step
+    else:
+        chunks = [str(c) for c in text_or_chunks if str(c).strip()]
+
+    n_chunks = len(chunks)
+    if n_chunks < 2:
+        items = [
+            ChunkDispersion(
+                chunk_idx=i,
+                n_words=len(c.split()),
+                what_medoid_dist=0.0,
+                where_medoid_dist=0.0,
+                what_where_mismatch=0.0,
+                snippet=(c[: max_snippet_chars - 1].rstrip() + "…" if len(c) > max_snippet_chars else c),
+            )
+            for i, c in enumerate(chunks)
+        ]
+        return DispersionReport(
+            n_chunks=n_chunks,
+            mean_dispersion=0.0,
+            max_dispersion=0.0,
+            suspect_indices=[],
+            chunks=items,
+        )
+
+    word_list = [str(w).strip().lower() for w in (words or []) if str(w).strip()]
+    what_blocks: list[np.ndarray] = []
+    pros_p, _, _ = extract_prosodic_batch(chunks, lang_agnostic=lang_agnostic)
+    what_blocks.append(np.asarray(pros_p, dtype=np.float64))
+    if word_list:
+        fw_map = {w: i for i, w in enumerate(word_list)}
+        cnt = extract_fixed_vocab_counts(chunks, fw_map, ngram_min=1, ngram_max=1, mode="word")
+        rs = np.maximum(cnt.sum(axis=1, keepdims=True), 1.0)
+        what_blocks.append(np.log1p(1000.0 * cnt / rs).astype(np.float64))
+    what_raw = np.hstack(what_blocks)
+
+    where_raw = np.asarray(
+        extract_spectrogram_soft_batch(
+            chunks,
+            word_list,
+            list(morph_suffixes),
+            list(morph_prefixes),
+            unit="sentence",
+            x_scale=x_scale,
+        ),
+        dtype=np.float64,
+    )
+
+    def _norm_z(m: np.ndarray) -> np.ndarray:
+        mu = m.mean(axis=0, keepdims=True)
+        sd = m.std(axis=0, keepdims=True)
+        active = sd > 1e-6
+        z = np.where(active, (m - mu) / np.where(active, sd, 1.0), 0.0)
+        return _row_l2_normalize(z)
+
+    what_n = _norm_z(what_raw)
+    where_n = _norm_z(where_raw)
+
+    def _medoid_dists(m: np.ndarray) -> np.ndarray:
+        dmat = 1.0 - np.clip(m @ m.T, -1.0, 1.0)
+        med = int(np.argmin(dmat.sum(axis=1)))
+        return dmat[:, med]
+
+    what_d = _medoid_dists(what_n)
+    where_d = _medoid_dists(where_n)
+    mismatch = np.abs(where_d - what_d)
+    combined = 0.5 * (what_d + where_d)
+    mean_disp = float(np.mean(combined))
+    max_disp = float(np.max(combined))
+    mu_c = float(np.mean(combined))
+    sd_c = float(np.std(combined))
+    thresh = mu_c + 1.5 * sd_c if sd_c > 1e-6 else mu_c + 0.5
+    suspects = [int(i) for i in range(n_chunks) if combined[i] >= thresh]
+
+    items = []
+    for i, c in enumerate(chunks):
+        snip = c.strip()
+        if len(snip) > max_snippet_chars:
+            snip = snip[: max_snippet_chars - 1].rstrip() + "…"
+        items.append(
+            ChunkDispersion(
+                chunk_idx=i,
+                n_words=len(c.split()),
+                what_medoid_dist=round(float(what_d[i]), 5),
+                where_medoid_dist=round(float(where_d[i]), 5),
+                what_where_mismatch=round(float(mismatch[i]), 5),
+                snippet=snip,
+            )
+        )
+
+    return DispersionReport(
+        n_chunks=n_chunks,
+        mean_dispersion=round(mean_disp, 5),
+        max_dispersion=round(max_disp, 5),
+        suspect_indices=suspects,
+        chunks=items,
+    )
+
+
+def fuse_symz_scores(
+    score_matrices: Sequence[np.ndarray],
+    weights: Sequence[float] | None = None,
+    *,
+    apply_symz: bool = True,
+) -> np.ndarray:
+    """Fuse multiple 2D similarity matrices via per-block ``SymZ`` late fusion.
+
+    Parameters
+    ----------
+    score_matrices:
+        Non-empty sequence of 2D arrays with identical shape ``[Q, P]``.
+    weights:
+        Optional positive weights (auto-normalized to sum to ``1.0``). Defaults to uniform.
+    apply_symz:
+        If ``True`` (default), apply Rust ``symz_matrix`` to each view before summing.
+    """
+    from zerostylo._zerostylo import symz_matrix
+
+    if not score_matrices:
+        raise ValueError("score_matrices must be non-empty.")
+
+    mats = [np.ascontiguousarray(m, dtype=np.float32) for m in score_matrices]
+    ref_shape = mats[0].shape
+    if len(ref_shape) != 2:
+        raise ValueError(f"Expected 2D score matrices [Q, P], got shape {ref_shape}.")
+    for i, m in enumerate(mats[1:], start=1):
+        if m.shape != ref_shape:
+            raise ValueError(
+                f"Shape mismatch: score_matrices[0] has {ref_shape}, score_matrices[{i}] has {m.shape}."
+            )
+
+    n_views = len(mats)
+    if weights is None:
+        w = np.full(n_views, 1.0 / float(n_views), dtype=np.float64)
+    else:
+        if len(weights) != n_views:
+            raise ValueError(
+                f"weights length ({len(weights)}) must match score_matrices length ({n_views})."
+            )
+        w = np.asarray(weights, dtype=np.float64)
+        if np.any(w < 0.0) or float(np.sum(w)) <= 0.0:
+            raise ValueError("weights must be non-negative with positive sum.")
+        w = w / float(np.sum(w))
+
+    fused = np.zeros(ref_shape, dtype=np.float64)
+    for m, wi in zip(mats, w):
+        if wi == 0.0:
+            continue
+        view = symz_matrix(m) if apply_symz else m
+        fused += wi * np.asarray(view, dtype=np.float64)
+    return np.ascontiguousarray(fused, dtype=np.float32)

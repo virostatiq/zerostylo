@@ -9,6 +9,9 @@ ClassicalMetric = Literal[
 TfidfAnalyzer = Literal["word", "char_wb"]
 NgramMode = Literal["char", "word"]
 SpectrogramUnit = Literal["sentence", "clause", "tweet"]
+SpectrogramXScale = Literal[
+    "linear_char", "linear_tok", "chebyshev_char", "dual_edge_log", "polar_2d_fan"
+]
 
 def normalize_structured_text(text: str) -> str: ...
 def normalize_structured_text_batch(texts: Sequence[str]) -> list[str]: ...
@@ -90,6 +93,22 @@ def extract_fixed_vocab_counts(
     ngram_min: int = 3,
     ngram_max: int = 5,
     mode: NgramMode = "char",
+) -> NDArray[np.float32]: ...
+def fit_fw_masked_bigrams(
+    texts: Sequence[str],
+    fw_vocab: Sequence[str],
+    min_df: int = 5,
+    max_features: int | None = None,
+    split_single_newline: bool = False,
+) -> tuple[list[str], NDArray[np.float32]]: ...
+def transform_fw_masked_bigrams_batch(
+    texts: Sequence[str],
+    fw_vocab: Sequence[str],
+    bigram_vocab: Sequence[str],
+    idf: NDArray[np.float32] | None = None,
+    sqrt_tf: bool = True,
+    l2_norm: bool = True,
+    split_single_newline: bool = False,
 ) -> NDArray[np.float32]: ...
 
 def extract_ai_distill_batch(
@@ -241,6 +260,8 @@ def extract_spectrogram_soft_batch(
     unit: SpectrogramUnit = "sentence",
     min_tweet_chars: int = 12,
     n_bins: int = 8,
+    x_scale: SpectrogramXScale = "linear_char",
+    d_max: float = 8.0,
 ) -> NDArray[np.float32]: ...
 def extract_spectrogram_3scale_batch(
     texts: Sequence[str],
@@ -249,8 +270,21 @@ def extract_spectrogram_3scale_batch(
     morph_prefixes: Sequence[str],
     min_tweet_chars: int = 12,
     n_bins: int = 8,
+    x_scale: SpectrogramXScale = "linear_char",
+    d_max: float = 8.0,
 ) -> tuple[NDArray[np.float32], NDArray[np.float32]]: ...
 def spectrogram_structural_names() -> list[str]: ...
+def extract_polar_rigidity_batch(
+    texts: Sequence[str],
+    words: Sequence[str],
+    morph_suffixes: Sequence[str],
+    morph_prefixes: Sequence[str],
+    unit: SpectrogramUnit = "sentence",
+    min_tweet_chars: int = 12,
+    eb_alpha: float = 3.0,
+    min_active_count: int = 2,
+) -> tuple[NDArray[np.float32], NDArray[np.float32]]: ...
+def polar_rigidity_scalar_names() -> list[str]: ...
 
 def fit_tfidf_vocab_rs(
     texts: Sequence[str],

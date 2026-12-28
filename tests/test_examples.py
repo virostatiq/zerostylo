@@ -74,3 +74,18 @@ def test_example_07_windowed_ai_annotation(tmp_path: Path):
     plot_file = tmp_path / "windowed_ai_annotation.png"
     _run_example("07_windowed_ai_annotation.py", "--plot", str(plot_file))
     assert plot_file.exists() and plot_file.stat().st_size > 10_000
+
+
+def test_example_08_within_author_whitening_and_fw_bigrams():
+    out = _run_example("08_within_author_whitening_and_fw_bigrams.py")
+    assert "Bigrams_FW vocab size:" in out
+    assert "Within-author whitened Top-1:" in out
+
+
+def test_example_09_spectrogram_geometry_and_flow_distillations():
+    out = _run_example("09_spectrogram_geometry_and_flow_distillations.py")
+    assert "Spectrogram shapes (8-bin parity):" in out
+    assert "Polar CSR shape:" in out
+    assert "Punct vs Syntax" in out
+    assert "Conditional kNN (k=3):" in out
+    assert "Intra-Document Dispersion" in out

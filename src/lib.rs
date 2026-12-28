@@ -35,6 +35,8 @@ fn _zerostylo(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(cadence::compute_mattr, m)?)?;
     m.add_function(wrap_pyfunction!(cadence::compute_cadence_stats, m)?)?;
     m.add_function(wrap_pyfunction!(ngrams::extract_fixed_vocab_counts, m)?)?;
+    m.add_function(wrap_pyfunction!(ngrams::fit_fw_masked_bigrams, m)?)?;
+    m.add_function(wrap_pyfunction!(ngrams::transform_fw_masked_bigrams_batch, m)?)?;
 
     // Zero-parameter AI-detection & structural-rhythm features + registries
     m.add_function(wrap_pyfunction!(ai_distill::extract_ai_distill_batch, m)?)?;
@@ -78,6 +80,8 @@ fn _zerostylo(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(spectrogram::extract_spectrogram_soft_batch, m)?)?;
     m.add_function(wrap_pyfunction!(spectrogram::extract_spectrogram_3scale_batch, m)?)?;
     m.add_function(wrap_pyfunction!(spectrogram::spectrogram_structural_names, m)?)?;
+    m.add_function(wrap_pyfunction!(spectrogram::extract_polar_rigidity_batch, m)?)?;
+    m.add_function(wrap_pyfunction!(spectrogram::polar_rigidity_scalar_names, m)?)?;
     m.add_function(wrap_pyfunction!(tfidf::fit_tfidf_vocab_rs, m)?)?;
     m.add_function(wrap_pyfunction!(tfidf::transform_tfidf_batch_rs, m)?)?;
     m.add_function(wrap_pyfunction!(tfidf::fit_standard_scaler_rs, m)?)?;

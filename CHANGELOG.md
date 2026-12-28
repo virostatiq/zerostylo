@@ -2,6 +2,16 @@
 
 All notable changes to `zerostylo` are documented in this file.
 
+## [0.2.0] - 2026-12-28
+
+### Added
+- **Spectrogram Geometry Upgrades (`H99`):** Optional `x_scale` (`"linear_char" | "linear_tok" | "chebyshev_char" | "dual_edge_log" | "polar_2d_fan"`) and `d_max` parameters on `extract_spectrogram_soft_batch` and `extract_spectrogram_3scale_batch` (default `"linear_char"` preserves v0.1 bit-for-bit parity).
+- **Polar Rigidity Stats (`H99`):** `extract_polar_rigidity_batch` and `polar_rigidity_scalar_names` returning EB-shrunk semicircle coordinates `[C_f, S_f, R_f]` and zero-label rigidity scalars (`r_weighted_mean`, `r_unweighted_mean`, `r_std`).
+- **Function-Word-Anchored Masked Bigrams (*Delo* v2.1):** `rayon`-parallel `fit_fw_masked_bigrams` and `transform_fw_masked_bigrams_batch` dropping `<MASK>→<MASK>` transitions, resetting at paragraph boundaries, with reference-only `min_df`, smooth IDF, `sqrt` TF, and L2 normalization.
+- **Reference-Only Attribution (`zerostylo.explain`):** `WithinAuthorWhitener` and `whiten_within_author` (shrinkage within-author covariance whitening with optional `sqrt` stabilization and centroid scoring).
+- **Model-Free Flow-JEPA Distillations (`zerostylo.explain`):** `length_residualize`, `punct_vs_syntax_divergence`, `conditional_knn_spread` (O(k·D) via streaming Rust `symz_topk`), and `intra_doc_dispersion` (`ChunkDispersion`, `DispersionReport`).
+- Deterministic plain-language `describe_feature` labels for `r_weighted_mean`, `r_unweighted_mean`, `r_std`, and `fw_bg:*`.
+
 ## [0.1.0] - 2026-12-27
 
 ### Added

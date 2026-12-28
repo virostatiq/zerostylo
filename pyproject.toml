@@ -4,7 +4,7 @@ build-backend = "maturin"
 
 [project]
 name = "zerostylo"
-version = "0.1.0"
+version = "0.2.0"
 description = "Fast, model-free, zero-NLP stylometry primitives in Rust with Python bindings (language-agnostic + built-in EN/SL vocabularies)."
 readme = "README.md"
 license = "MIT OR Apache-2.0"
