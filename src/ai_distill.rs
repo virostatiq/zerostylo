@@ -33,6 +33,7 @@ use rayon::prelude::*;
 
 pub const N_TRACK_A: usize = 278;
 pub const N_TRACK_B_EN: usize = 173;
+pub const N_TRACK_B_SL: usize = 173;
 pub const N_SHUFFLE_EXCESS: usize = 30;
 
 #[inline]
@@ -1992,4 +1993,859 @@ mod tests {
         assert_eq!(out.len(), N_SHUFFLE_EXCESS);
         assert!(out.iter().all(|x| x.is_finite()));
     }
+
+    #[test]
+    fn test_track_b_sl_output_and_names() {
+        let names = ai_distill_sl_feature_names();
+        assert_eq!(names.len(), N_TRACK_B_SL);
+        let sample = "To je kratek slovenski testni stavek, ki vsebuje tipične veznike. Drugi stavek pač nadaljuje misel in dodaja ritem; vendar pa ostaja naraven. Tretji stavek sprašuje, ali je takšen slog mogoče prepoznati zgolj iz besednih oblik? Četrti stavek poudarja, da so členki, predlogi in pripone pomembni za zanesljivo oceno. Peti stavek seveda sklene kratko besedilo.";
+        let out = extract_track_b_sl_one(sample, 50);
+        assert_eq!(out.len(), N_TRACK_B_SL);
+        assert!(out.iter().all(|x| x.is_finite()));
+        assert!(out.iter().any(|&x| x != 0.0));
+    }
+}
+
+// ============================================================================
+// TrackB_SL (173d) — Zero-NLP Slovenian closed-class & morph-skeleton features
+// ============================================================================
+
+#[inline]
+fn is_sl_clitic(w: &str) -> bool {
+    matches!(
+        w,
+        "se" | "si" | "je" | "so" | "sem" | "smo" | "ste" | "sva" | "sta"
+            | "bo" | "bodo" | "bomo" | "boste" | "bova" | "bosta" | "bi"
+            | "ga" | "jo" | "ji" | "mu" | "ju" | "jih" | "jim"
+            | "me" | "mi" | "te" | "ti" | "nas" | "nam" | "vas" | "vam"
+            | "naj" | "pa" | "že" | "še"
+    )
+}
+
+#[inline]
+fn is_sl_pron1(w: &str) -> bool {
+    matches!(
+        w,
+        "jaz" | "mene" | "meni" | "me" | "mi" | "mano" | "nas" | "nam" | "nami"
+            | "moj" | "moja" | "moje" | "moji" | "mojih" | "mojega" | "mojem" | "mojo"
+            | "naš" | "naša" | "naše" | "naši" | "naših" | "našega" | "našem" | "našo"
+            | "midva" | "naju" | "nama"
+    )
+}
+
+#[inline]
+fn is_sl_pron2(w: &str) -> bool {
+    matches!(
+        w,
+        "ti" | "tebe" | "tebi" | "te" | "tabo" | "vi" | "vas" | "vam" | "vami"
+            | "tvoj" | "tvoja" | "tvoje" | "tvoji" | "vaš" | "vaša" | "vaše" | "vaši"
+            | "vidva" | "vaju" | "vama"
+    )
+}
+
+#[inline]
+fn is_sl_pron3(w: &str) -> bool {
+    matches!(
+        w,
+        "on" | "ona" | "ono" | "oni" | "one" | "njega" | "njemu" | "njim" | "njo" | "njej"
+            | "njih" | "njimi" | "ga" | "jo" | "ji" | "mu" | "ju" | "jih" | "jim"
+            | "njegov" | "njegova" | "njegovo" | "njegovi"
+            | "njen" | "njena" | "njeno" | "njeni"
+            | "njihov" | "njihova" | "njihovo" | "njihovi"
+            | "svoj" | "svoja" | "svoje" | "svoji" | "svojem" | "svojega" | "svojo"
+    )
+}
+
+#[inline]
+fn is_sl_pron(w: &str) -> bool {
+    is_sl_pron1(w)
+        || is_sl_pron2(w)
+        || is_sl_pron3(w)
+        || matches!(
+            w,
+            "ta" | "to" | "te" | "ti" | "tega" | "tem" | "temu" | "temi" | "teh"
+                | "tisti" | "tista" | "tisto" | "tistega" | "tistem" | "tistih"
+                | "tak" | "taka" | "tako" | "takšen" | "takšna" | "takšno"
+                | "vsak" | "vsaka" | "vsako" | "vsi" | "vse" | "vseh" | "vsem"
+                | "nek" | "neka" | "neko" | "neki" | "nekaj" | "nekdo"
+                | "kdo" | "kaj" | "kateri" | "katera" | "katero" | "katerih"
+                | "kakšen" | "kakšna" | "kakšno"
+        )
+}
+
+#[inline]
+fn is_sl_prep(w: &str) -> bool {
+    matches!(
+        w,
+        "v" | "na" | "za" | "z" | "s" | "od" | "do" | "po" | "pri" | "iz"
+            | "med" | "pod" | "nad" | "ob" | "o" | "k" | "h" | "pred" | "brez"
+            | "zaradi" | "proti" | "okoli" | "okrog" | "skozi" | "čez" | "poleg"
+            | "kljub" | "glede" | "namesto" | "zoper" | "mimo" | "prek" | "preko"
+            | "znotraj" | "zunaj" | "vzdolž" | "nasproti"
+    )
+}
+
+#[inline]
+fn is_sl_conj_coord(w: &str) -> bool {
+    matches!(
+        w,
+        "in" | "ter" | "pa" | "ali" | "a" | "ampak" | "toda" | "vendar"
+            | "temveč" | "marveč" | "niti" | "bodisi" | "oziroma"
+    )
+}
+
+#[inline]
+fn is_sl_conj_sub(w: &str) -> bool {
+    matches!(
+        w,
+        "da" | "ki" | "ko" | "če" | "ker" | "saj" | "kot" | "kjer" | "čeprav"
+            | "medtem" | "dokler" | "preden" | "kadar" | "kamor" | "čim"
+            | "kakor" | "četudi" | "dasiravno" | "češ" | "naj" | "kajti"
+    )
+}
+
+#[inline]
+fn is_sl_neg(w: &str) -> bool {
+    matches!(
+        w,
+        "ne" | "ni" | "nisem" | "nisi" | "nismo" | "niste" | "niso" | "nisva" | "nista"
+            | "nebom" | "noben" | "nobena" | "nobeno" | "nobenega"
+            | "nikoli" | "nikdar" | "nič" | "ničesar" | "nikjer" | "nihče" | "nikogar" | "niti"
+    )
+}
+
+#[inline]
+fn is_sl_disc_formal(w: &str) -> bool {
+    matches!(
+        w,
+        "vendar" | "toda" | "zato" | "torej" | "namreč" | "hkrati" | "obenem"
+            | "poleg" | "kljub" | "predvsem" | "zlasti" | "posebej" | "praviloma"
+            | "bistveno" | "ključnega" | "ključni" | "ključno" | "pomembno"
+            | "dejansko" | "navsezadnje" | "skratka" | "posledično" | "nadalje"
+            | "dodatno" | "nasprotno" | "podobno" | "drugače" | "vsekakor"
+            | "oziroma" | "sicer"
+    )
+}
+
+#[inline]
+fn is_sl_human_particle(w: &str) -> bool {
+    matches!(
+        w,
+        "pač" | "češ" | "bržkone" | "bojda" | "zmeraj" | "sploh" | "pravzaprav"
+            | "morda" | "seveda" | "kar" | "le" | "zgolj" | "morebiti" | "skorajda"
+            | "recimo" | "mimogrede" | "očitno" | "kajpada" | "nemara" | "menda"
+            | "nekako" | "malce" | "precej" | "zelo" | "res" | "celo" | "itak"
+            | "bržčas" | "vendarle" | "vseeno"
+    )
+}
+
+#[inline]
+fn is_sl_archaic(w: &str) -> bool {
+    matches!(
+        w,
+        "zavoljo" | "vselej" | "nikdar" | "tedaj" | "vnovič" | "zmerom"
+            | "marveč" | "bodisi" | "dasiravno" | "četudi" | "kajti"
+            | "temveč" | "bržčas" | "nemara" | "vendarle"
+    )
+}
+
+#[inline]
+fn is_sl_report_verb(w: &str) -> bool {
+    matches!(
+        w,
+        "pravi" | "reče" | "dodaja" | "poudarja" | "meni" | "trdi" | "pojasnjuje"
+            | "opozarja" | "zapiše" | "navaja" | "odgovarja" | "vpraša"
+            | "dejal" | "dejala" | "rekel" | "rekla" | "dodal" | "dodala"
+            | "poudaril" | "poudarila" | "menil" | "menila" | "zapisal" | "zapisala"
+            | "pojasnil" | "pojasnila"
+    )
+}
+
+#[inline]
+fn is_sl_fw(w: &str) -> bool {
+    is_sl_clitic(w)
+        || is_sl_pron(w)
+        || is_sl_prep(w)
+        || is_sl_conj_coord(w)
+        || is_sl_conj_sub(w)
+        || is_sl_neg(w)
+        || is_sl_disc_formal(w)
+        || is_sl_human_particle(w)
+        || is_sl_archaic(w)
+        || matches!(
+            w,
+            "biti" | "bil" | "bila" | "bilo" | "bili" | "bile" | "tudi" | "samo"
+                | "bolj" | "najbolj" | "manj" | "več" | "zelo" | "vedno" | "nikoli"
+                | "tukaj" | "tu" | "tam" | "zdaj" | "sedaj" | "potem" | "nato"
+                | "prej" | "potemtakem" | "kako" | "zakaj" | "kdaj" | "kje"
+                | "kam" | "kod" | "kolikor" | "toliko" | "tako" | "kot" | "še"
+                | "že" | "spet" | "znova" | "prav" | "ravno" | "skoraj" | "komaj" | "vsaj"
+        )
+}
+
+#[inline]
+fn sl_is_nom_abstr(w: &str, clen: usize) -> bool {
+    clen >= 5
+        && (w.ends_with("ost")
+            || w.ends_with("osti")
+            || w.ends_with("ostjo")
+            || w.ends_with("stvo")
+            || w.ends_with("stva")
+            || w.ends_with("stvu")
+            || w.ends_with("cija")
+            || w.ends_with("cije")
+            || w.ends_with("cijo")
+            || w.ends_with("ciji")
+            || w.ends_with("nje")
+            || w.ends_with("nja")
+            || w.ends_with("nju")
+            || w.ends_with("njem"))
+}
+
+#[inline]
+fn sl_is_adj_ski(w: &str, clen: usize) -> bool {
+    clen >= 5
+        && (w.ends_with("ski")
+            || w.ends_with("ska")
+            || w.ends_with("sko")
+            || w.ends_with("ske")
+            || w.ends_with("skih")
+            || w.ends_with("skim")
+            || w.ends_with("skega")
+            || w.ends_with("skemu")
+            || w.ends_with("čni")
+            || w.ends_with("čna")
+            || w.ends_with("čno")
+            || w.ends_with("čne")
+            || w.ends_with("čnih")
+            || w.ends_with("čnega"))
+}
+
+#[inline]
+fn sl_is_verb_inf(w: &str, clen: usize) -> bool {
+    clen >= 4 && (w.ends_with("ti") || w.ends_with("či"))
+}
+
+#[inline]
+fn sl_is_part_l(w: &str, clen: usize) -> bool {
+    clen >= 4
+        && (w.ends_with("al")
+            || w.ends_with("el")
+            || w.ends_with("il")
+            || w.ends_with("ol")
+            || w.ends_with("ul")
+            || w.ends_with("la")
+            || w.ends_with("lo")
+            || w.ends_with("li")
+            || w.ends_with("le"))
+}
+
+#[inline]
+fn sl_is_case_obl(w: &str, clen: usize) -> bool {
+    clen >= 4
+        && (w.ends_with("ega")
+            || w.ends_with("emu")
+            || w.ends_with("ima")
+            || w.ends_with("imi")
+            || w.ends_with("oma")
+            || w.ends_with("ih")
+            || w.ends_with("im")
+            || w.ends_with("em")
+            || w.ends_with("om")
+            || w.ends_with("ov")
+            || w.ends_with("ev"))
+}
+
+#[inline]
+fn sl_morph_class_id(low_fold: &str) -> u8 {
+    if is_sl_fw(low_fold) {
+        return 0;
+    }
+    let clen = low_fold.chars().count();
+    if sl_is_nom_abstr(low_fold, clen) {
+        return 1;
+    }
+    if sl_is_adj_ski(low_fold, clen) {
+        return 2;
+    }
+    if sl_is_verb_inf(low_fold, clen) {
+        return 3;
+    }
+    if sl_is_part_l(low_fold, clen) {
+        return 4;
+    }
+    if sl_is_case_obl(low_fold, clen) {
+        return 5;
+    }
+    if clen >= 4
+        && (low_fold.ends_with("no")
+            || low_fold.ends_with("ko")
+            || low_fold.ends_with("je")
+            || low_fold.ends_with("če"))
+    {
+        return 6;
+    }
+    if clen >= 4
+        && (low_fold.ends_with('a')
+            || low_fold.ends_with('e')
+            || low_fold.ends_with('i')
+            || low_fold.ends_with('o')
+            || low_fold.ends_with('u'))
+    {
+        return 7;
+    }
+    if clen <= 5 { 8 } else { 9 }
+}
+
+pub(crate) fn extract_track_b_sl_one(text: &str, max_sents: usize) -> [f32; N_TRACK_B_SL] {
+    let mut out32 = [0.0f32; N_TRACK_B_SL];
+    if text.is_empty() {
+        return out32;
+    }
+    let cleaned: String = text.chars().filter(|&c| !is_zws(c)).collect();
+    let raw_sents = split_sentences(&cleaned, max_sents);
+
+    let mut parsed_sents: Vec<Vec<Tok<'_>>> = Vec::with_capacity(raw_sents.len());
+    for s in raw_sents {
+        let toks = tokenize_sentence(s);
+        let nw = toks.iter().filter(|t| t.kind == TokKind::Word).count();
+        if nw >= 3 {
+            parsed_sents.push(toks);
+        }
+    }
+    let n_s = parsed_sents.len();
+    if n_s == 0 {
+        return out32;
+    }
+
+    let mut f4_mat: Vec<[f64; 17]> = Vec::with_capacity(n_s);
+    let mut fw_stream: Vec<String> = Vec::new();
+    let mut fw_sids: Vec<usize> = Vec::new();
+    let mut fw_pos = [0.0f64; 4];
+    let mut dm_pos = [0.0f64; 4];
+    let mut openers: AHashMap<String, usize> = AHashMap::new();
+
+    let mut total_w = 0usize;
+    let mut n_p1 = 0usize;
+    let mut n_p2 = 0usize;
+    let mut n_p3 = 0usize;
+    let mut n_dm = 0usize;
+    let mut n_part = 0usize;
+    let mut n_neg = 0usize;
+    let mut n_se = 0usize;
+    let mut n_je_so = 0usize;
+    let mut n_pa = 0usize;
+    let mut n_in = 0usize;
+    let mut n_ter = 0usize;
+    let mut n_vendar = 0usize;
+    let mut n_ampak = 0usize;
+    let mut n_toda = 0usize;
+    let mut n_ker = 0usize;
+    let mut n_saj = 0usize;
+    let mut n_zgolj_le = 0usize;
+    let mut n_samo = 0usize;
+
+    let mut s_open_in_pa_a = 0usize;
+    let mut s_open_da_ko_ce = 0usize;
+    let mut c_open_ki_da = 0usize;
+    let mut c_clitic_pos2 = 0usize;
+    let mut n_clauses_tot = 0usize;
+
+    let mut m_stream: Vec<u8> = Vec::new();
+    let mut m_sids: Vec<usize> = Vec::new();
+    let mut n_commas = 0usize;
+    let mut n_periods = 0usize;
+    let mut n_colons = 0usize;
+    let mut n_semis = 0usize;
+    let mut n_quotes = 0usize;
+
+    let mut b_comma_ki_da = 0usize;
+    let mut b_comma_coord = 0usize;
+    let mut b_comma_prep = 0usize;
+    let mut b_open_disc = 0usize;
+    let mut b_open_part = 0usize;
+    let mut b_open_pron = 0usize;
+    let mut b_open_prep = 0usize;
+    let mut b_pre_comma_long = 0usize;
+    let mut b_post_comma_fw = 0usize;
+    let mut b_pre_period_long = 0usize;
+    let mut b_pre_period_short = 0usize;
+    let mut b_colon_content = 0usize;
+    let mut b_semi_disc = 0usize;
+    let mut b_quote_report = 0usize;
+
+    for (si, toks) in parsed_sents.iter().enumerate() {
+        let nt = toks.len();
+        let word_indices: Vec<usize> = toks
+            .iter()
+            .enumerate()
+            .filter_map(|(ti, t)| if t.kind == TokKind::Word { Some(ti) } else { None })
+            .collect();
+        let nw = word_indices.len();
+        let mut folded_tok: Vec<String> = Vec::with_capacity(nt);
+        for t in toks {
+            if t.kind == TokKind::Word {
+                folded_tok.push(fold_lower(t.raw));
+            } else {
+                folded_tok.push(String::new());
+            }
+        }
+
+        // Clause-level anchors
+        let mut cstart = 0usize;
+        for ti in 0..nt {
+            let is_split = toks[ti].kind == TokKind::Punct
+                && matches!(toks[ti].raw, "," | ";" | ":" | "—" | "–");
+            if is_split || ti + 1 == nt {
+                let cend = ti + 1;
+                let mut cw_pos: Vec<usize> = Vec::new();
+                for j in cstart..cend {
+                    if toks[j].kind == TokKind::Word {
+                        cw_pos.push(j);
+                    }
+                }
+                if !cw_pos.is_empty() {
+                    n_clauses_tot += 1;
+                    let cf0 = folded_tok[cw_pos[0]].as_str();
+                    if cf0 == "ki" || cf0 == "da" {
+                        c_open_ki_da += 1;
+                    }
+                    if cw_pos.len() >= 2 && is_sl_clitic(folded_tok[cw_pos[1]].as_str()) {
+                        c_clitic_pos2 += 1;
+                    }
+                }
+                cstart = cend;
+            }
+        }
+
+        let fw0 = folded_tok[word_indices[0]].as_str();
+        if matches!(fw0, "in" | "pa" | "a") { s_open_in_pa_a += 1; }
+        if matches!(fw0, "da" | "ko" | "če") { s_open_da_ko_ce += 1; }
+        if is_sl_disc_formal(fw0) { b_open_disc += 1; }
+        if is_sl_human_particle(fw0) { b_open_part += 1; }
+        if is_sl_pron(fw0) { b_open_pron += 1; }
+        if is_sl_prep(fw0) { b_open_prep += 1; }
+        let op_key = if is_sl_fw(fw0) { fw0.to_string() } else { "<C>".to_string() };
+        *openers.entry(op_key).or_insert(0) += 1;
+
+        let mut c_fw = 0usize;
+        let mut c_clitic = 0usize;
+        let mut c_pron = 0usize;
+        let mut c_prep = 0usize;
+        let mut c_sub = 0usize;
+        let mut c_disc = 0usize;
+        let mut c_part = 0usize;
+        let mut c_arch = 0usize;
+        let mut fw_rel_sum = 0.0f64;
+        let fw_opener = if is_sl_fw(fw0) { 1.0 } else { 0.0 };
+        let mut suf_inf = 0usize;
+        let mut suf_nom = 0usize;
+        let mut suf_adj = 0usize;
+        let mut suf_part_l = 0usize;
+        let mut suf_obl = 0usize;
+
+        let denom = if nt > 1 { (nt - 1) as f64 } else { 1.0 };
+        for ti in 0..nt {
+            let t = &toks[ti];
+            let rp = ti as f64 / denom;
+            let b = ((rp * 4.0) as usize).min(3);
+            match t.kind {
+                TokKind::Word => {
+                    let lf = folded_tok[ti].as_str();
+                    let wl = t.char_len;
+                    m_stream.push(sl_morph_class_id(lf));
+                    m_sids.push(si);
+
+                    total_w += 1;
+                    if is_sl_pron1(lf) { n_p1 += 1; }
+                    else if is_sl_pron2(lf) { n_p2 += 1; }
+                    else if is_sl_pron3(lf) { n_p3 += 1; }
+                    if is_sl_neg(lf) { n_neg += 1; }
+                    match lf {
+                        "se" => n_se += 1,
+                        "je" | "so" => n_je_so += 1,
+                        "pa" => n_pa += 1,
+                        "in" => n_in += 1,
+                        "ter" => n_ter += 1,
+                        "vendar" => n_vendar += 1,
+                        "ampak" => n_ampak += 1,
+                        "toda" => n_toda += 1,
+                        "ker" => n_ker += 1,
+                        "saj" => n_saj += 1,
+                        "zgolj" | "le" => n_zgolj_le += 1,
+                        "samo" => n_samo += 1,
+                        _ => {}
+                    }
+                    if is_sl_fw(lf) {
+                        c_fw += 1;
+                        fw_rel_sum += rp;
+                        fw_stream.push(lf.to_string());
+                        fw_sids.push(si);
+                        fw_pos[b] += 1.0;
+                    }
+                    if is_sl_clitic(lf) { c_clitic += 1; }
+                    if is_sl_pron(lf) { c_pron += 1; }
+                    if is_sl_prep(lf) { c_prep += 1; }
+                    if is_sl_conj_sub(lf) { c_sub += 1; }
+                    if is_sl_disc_formal(lf) {
+                        c_disc += 1;
+                        n_dm += 1;
+                        dm_pos[b] += 1.0;
+                    }
+                    if is_sl_human_particle(lf) {
+                        c_part += 1;
+                        n_part += 1;
+                    }
+                    if is_sl_archaic(lf) { c_arch += 1; }
+
+                    if !is_sl_fw(lf) {
+                        if sl_is_nom_abstr(lf, wl) { suf_nom += 1; }
+                        else if sl_is_adj_ski(lf, wl) { suf_adj += 1; }
+                        else if sl_is_verb_inf(lf, wl) { suf_inf += 1; }
+                        else if sl_is_part_l(lf, wl) { suf_part_l += 1; }
+                        else if sl_is_case_obl(lf, wl) { suf_obl += 1; }
+                    }
+                }
+                TokKind::Digit => {
+                    m_stream.push(10);
+                    m_sids.push(si);
+                }
+                TokKind::Punct => {
+                    m_stream.push(10);
+                    m_sids.push(si);
+                    if t.raw == "," {
+                        n_commas += 1;
+                        if ti > 0 && toks[ti - 1].kind == TokKind::Word && toks[ti - 1].char_len >= 7 {
+                            b_pre_comma_long += 1;
+                        }
+                        if ti + 1 < nt && toks[ti + 1].kind == TokKind::Word {
+                            let nf = folded_tok[ti + 1].as_str();
+                            if matches!(nf, "ki" | "da" | "ker" | "saj" | "ko" | "če" | "kjer" | "čeprav") {
+                                b_comma_ki_da += 1;
+                            }
+                            if matches!(nf, "in" | "ter" | "pa" | "a" | "ali" | "ampak" | "toda" | "vendar" | "temveč") {
+                                b_comma_coord += 1;
+                            }
+                            if is_sl_prep(nf) { b_comma_prep += 1; }
+                            if is_sl_fw(nf) { b_post_comma_fw += 1; }
+                        }
+                    } else if matches!(t.raw, "." | "!" | "?" | "…") {
+                        n_periods += 1;
+                        if ti > 0 && toks[ti - 1].kind == TokKind::Word {
+                            let pl = toks[ti - 1].char_len;
+                            if pl >= 7 { b_pre_period_long += 1; }
+                            else if pl <= 4 { b_pre_period_short += 1; }
+                        }
+                    } else if t.raw == ":" {
+                        n_colons += 1;
+                        if ti > 0 && toks[ti - 1].kind == TokKind::Word {
+                            let pf = folded_tok[ti - 1].as_str();
+                            if !is_sl_fw(pf) && toks[ti - 1].char_len >= 4 {
+                                b_colon_content += 1;
+                            }
+                        }
+                    } else if t.raw == ";" {
+                        n_semis += 1;
+                        if ti + 1 < nt
+                            && toks[ti + 1].kind == TokKind::Word
+                            && is_sl_disc_formal(folded_tok[ti + 1].as_str())
+                        {
+                            b_semi_disc += 1;
+                        }
+                    } else if matches!(t.raw, "\"" | "“" | "”" | "„" | "»" | "«") {
+                        n_quotes += 1;
+                        if ti + 1 < nt
+                            && toks[ti + 1].kind == TokKind::Word
+                            && is_sl_report_verb(folded_tok[ti + 1].as_str())
+                        {
+                            b_quote_report += 1;
+                        } else if ti + 2 < nt
+                            && toks[ti + 2].kind == TokKind::Word
+                            && is_sl_report_verb(folded_tok[ti + 2].as_str())
+                        {
+                            b_quote_report += 1;
+                        }
+                    }
+                }
+            }
+        }
+
+        let inv_nw = 1.0 / nw as f64;
+        f4_mat.push([
+            if is_sl_conj_coord(fw0) || is_sl_conj_sub(fw0) || is_sl_disc_formal(fw0) { 1.0 } else { 0.0 },
+            if is_sl_neg(fw0) { 1.0 } else { 0.0 },
+            c_fw as f64 * inv_nw,
+            c_clitic as f64 * inv_nw,
+            c_pron as f64 * inv_nw,
+            c_prep as f64 * inv_nw,
+            c_sub as f64 * inv_nw,
+            c_disc as f64 * inv_nw,
+            c_part as f64 * inv_nw,
+            c_arch as f64 * inv_nw,
+            if c_fw > 0 { fw_rel_sum / c_fw as f64 } else { 0.5 },
+            fw_opener,
+            suf_inf as f64 * inv_nw,
+            suf_nom as f64 * inv_nw,
+            suf_adj as f64 * inv_nw,
+            suf_part_l as f64 * inv_nw,
+            suf_obl as f64 * inv_nw,
+        ]);
+    }
+
+    let mut b = Vec::with_capacity(N_TRACK_B_SL);
+
+    // 0..102: 17x6 prosody + dynamics
+    if n_s >= 5 {
+        let mut cols = vec![Vec::with_capacity(n_s); 17];
+        for row in &f4_mat {
+            for j in 0..17 { cols[j].push(row[j]); }
+        }
+        let mut means = [0.0; 17];
+        let mut stds = [0.0; 17];
+        let mut mads = [0.0; 17];
+        let mut l1s = [0.0; 17];
+        let mut l2s = [0.0; 17];
+        let mut jmps = [0.0; 17];
+        for j in 0..17 {
+            let (m, sd, _, _, mad) = stats_iqr_p9010_mad(&cols[j]);
+            means[j] = m; stds[j] = sd; mads[j] = mad;
+            l1s[j] = lag_ac(&cols[j], 1);
+            l2s[j] = lag_ac(&cols[j], 2);
+            jmps[j] = norm_jump(&cols[j]);
+        }
+        b.extend_from_slice(&means);
+        b.extend_from_slice(&stds);
+        b.extend_from_slice(&mads);
+        b.extend_from_slice(&l1s);
+        b.extend_from_slice(&l2s);
+        b.extend_from_slice(&jmps);
+    } else {
+        b.extend_from_slice(&[0.0; 102]);
+    }
+
+    // 102..111: SL FW-only Markov-1/2 (9d)
+    let nf = fw_stream.len();
+    if nf >= 3 {
+        let mut fc: AHashMap<&str, usize> = AHashMap::new();
+        for w in &fw_stream { *fc.entry(w.as_str()).or_insert(0) += 1; }
+        let mut fbg: AHashMap<(&str, &str), usize> = AHashMap::new();
+        for i in 0..(nf - 1) { *fbg.entry((fw_stream[i].as_str(), fw_stream[i + 1].as_str())).or_insert(0) += 1; }
+        let mut fm1 = Vec::with_capacity(nf - 1);
+        let mut fsm: AHashMap<usize, (f64, usize)> = AHashMap::new();
+        for i in 0..(nf - 1) {
+            let w0 = fw_stream[i].as_str();
+            let w1 = fw_stream[i + 1].as_str();
+            let val = -((fbg[&(w0, w1)] as f64) / (fc[w0] as f64)).ln();
+            fm1.push(val);
+            let e = fsm.entry(fw_sids[i + 1]).or_insert((0.0, 0));
+            e.0 += val; e.1 += 1;
+        }
+        let (fm1m, fm1s, fm1i, fm1p, _) = stats_iqr_p9010_mad(&fm1);
+        let fsma: Vec<f64> = fsm.values().filter(|v| v.1 > 0).map(|v| v.0 / v.1 as f64).collect();
+        let (_, fsms, _, _, fsmmad) = if fsma.len() > 1 { stats_iqr_p9010_mad(&fsma) } else { (0.0, 0.0, 0.0, 0.0, 0.0) };
+        let mut ftg: AHashMap<(&str, &str, &str), usize> = AHashMap::new();
+        for i in 0..(nf - 2) {
+            *ftg.entry((fw_stream[i].as_str(), fw_stream[i + 1].as_str(), fw_stream[i + 2].as_str())).or_insert(0) += 1;
+        }
+        let fm2: Vec<f64> = (0..(nf - 2))
+            .map(|i| {
+                let (w0, w1, w2) = (fw_stream[i].as_str(), fw_stream[i + 1].as_str(), fw_stream[i + 2].as_str());
+                -((ftg[&(w0, w1, w2)] as f64) / (fbg[&(w0, w1)] as f64)).ln()
+            })
+            .collect();
+        let (fm2m, fm2s, fm2i, _, _) = stats_iqr_p9010_mad(&fm2);
+        b.extend_from_slice(&[fm1m, fm1s, fm1i, fm1p, fsms, fsmmad, fm2m, fm2s, fm2i]);
+    } else {
+        b.extend_from_slice(&[0.0; 9]);
+    }
+
+    // 111..121: FW & DM positional profiles (10d)
+    for hh in [&fw_pos, &dm_pos] {
+        let hs: f64 = hh.iter().sum();
+        if hs > 0.0 {
+            for k in 0..4 { b.push(hh[k] / hs); }
+            b.push(hist_ent(hh));
+        } else {
+            b.extend_from_slice(&[0.0; 5]);
+        }
+    }
+
+    // 121..141: 20 SL closed-class simplexes & anchors
+    let den = total_w.max(1) as f64;
+    let op_vals: Vec<f64> = openers.values().map(|&c| c as f64).collect();
+    let op_ent = if !op_vals.is_empty() { hist_ent(&op_vals) } else { 0.0 };
+    let v_sum = (n_vendar + n_ampak + n_toda).max(1) as f64;
+    b.extend_from_slice(&[
+        s_open_in_pa_a as f64 / n_s.max(1) as f64,
+        s_open_da_ko_ce as f64 / n_s.max(1) as f64,
+        c_open_ki_da as f64 / n_clauses_tot.max(1) as f64,
+        c_clitic_pos2 as f64 / n_clauses_tot.max(1) as f64,
+        op_ent,
+        n_p1 as f64 / (n_p1 + n_p3).max(1) as f64,
+        n_p1 as f64 / den,
+        n_p2 as f64 / den,
+        n_p3 as f64 / den,
+        n_dm as f64 / (n_dm + n_part).max(1) as f64,
+        n_se as f64 / den,
+        n_je_so as f64 / den,
+        n_pa as f64 / den,
+        n_ter as f64 / (n_ter + n_in).max(1) as f64,
+        n_vendar as f64 / v_sum,
+        n_ampak as f64 / v_sum,
+        n_toda as f64 / v_sum,
+        n_saj as f64 / (n_saj + n_ker).max(1) as f64,
+        n_zgolj_le as f64 / (n_zgolj_le + n_samo).max(1) as f64,
+        n_neg as f64 / den,
+    ]);
+
+    // 141..159: 11-class SL morph skeleton (18d)
+    let nm = m_stream.len();
+    if nm >= 3 {
+        let mut mc: AHashMap<u8, usize> = AHashMap::new();
+        for &x in &m_stream { *mc.entry(x).or_insert(0) += 1; }
+        let mv = mc.len();
+        let mh1: f64 = mc.values().map(|&c| { let p = c as f64 / nm as f64; -p * p.ln() }).sum();
+        let mh1n = mh1 / (mv as f64 + 1.0).ln();
+        let mut mbg: AHashMap<(u8, u8), usize> = AHashMap::new();
+        for i in 0..(nm - 1) { *mbg.entry((m_stream[i], m_stream[i + 1])).or_insert(0) += 1; }
+        let mut mm1 = Vec::with_capacity(nm - 1);
+        let mut msm: AHashMap<usize, (f64, usize)> = AHashMap::new();
+        for i in 0..(nm - 1) {
+            let val = -((mbg[&(m_stream[i], m_stream[i + 1])] as f64) / (mc[&m_stream[i]] as f64)).ln();
+            mm1.push(val);
+            let e = msm.entry(m_sids[i + 1]).or_insert((0.0, 0));
+            e.0 += val; e.1 += 1;
+        }
+        let (mm1m, mm1s, mm1i, mm1p, _) = stats_iqr_p9010_mad(&mm1);
+        let msma: Vec<f64> = msm.values().filter(|v| v.1 > 0).map(|v| v.0 / v.1 as f64).collect();
+        let (_, msms, _, _, msmmad) = if msma.len() > 1 { stats_iqr_p9010_mad(&msma) } else { (0.0, 0.0, 0.0, 0.0, 0.0) };
+        let mut mtg: AHashMap<(u8, u8, u8), usize> = AHashMap::new();
+        for i in 0..(nm - 2) { *mtg.entry((m_stream[i], m_stream[i + 1], m_stream[i + 2])).or_insert(0) += 1; }
+        let mm2: Vec<f64> = (0..(nm - 2))
+            .map(|i| -((mtg[&(m_stream[i], m_stream[i + 1], m_stream[i + 2])] as f64) / (mbg[&(m_stream[i], m_stream[i + 1])] as f64)).ln())
+            .collect();
+        let (mm2m, mm2s, mm2i, mm2p, _) = stats_iqr_p9010_mad(&mm2);
+        let mut lp: AHashMap<u8, usize> = AHashMap::new();
+        let mut gaps: Vec<f64> = Vec::new();
+        for (i, &x) in m_stream.iter().enumerate() {
+            if let Some(&prev) = lp.get(&x) { gaps.push((i - prev) as f64); }
+            lp.insert(x, i);
+        }
+        let (gm, gs, _, _, _) = stats_iqr_p9010_mad(&gaps);
+        let gcv = if !gaps.is_empty() { gs / (gm + 1e-6) } else { 0.0 };
+        let zf = lz78_ratio(&m_stream);
+        let (zm, zs, zi) = window_lz78_stats(&m_stream, 50, 25);
+        b.extend_from_slice(&[mh1, mh1n, mm1m, mm1s, mm1i, mm1p, msms, msmmad, mm2m, mm2s, mm2i, mm2p, gm, gcv, zf, zm, zs, zi]);
+    } else {
+        b.extend_from_slice(&[0.0; 18]);
+    }
+
+    // 159..173: 14 SL punctuation-anchored syntactic boundary ratios
+    let dc = n_commas.max(1) as f64;
+    let ds = n_s.max(1) as f64;
+    let dp = n_periods.max(1) as f64;
+    b.extend_from_slice(&[
+        b_comma_ki_da as f64 / dc,
+        b_comma_coord as f64 / dc,
+        b_comma_prep as f64 / dc,
+        b_open_disc as f64 / ds,
+        b_open_part as f64 / ds,
+        b_open_pron as f64 / ds,
+        b_open_prep as f64 / ds,
+        b_pre_comma_long as f64 / dc,
+        b_post_comma_fw as f64 / dc,
+        b_pre_period_long as f64 / dp,
+        b_pre_period_short as f64 / dp,
+        b_colon_content as f64 / n_colons.max(1) as f64,
+        b_semi_disc as f64 / n_semis.max(1) as f64,
+        b_quote_report as f64 / n_quotes.max(1) as f64,
+    ]);
+
+    debug_assert_eq!(b.len(), N_TRACK_B_SL);
+    push_finite(&mut out32, &b);
+    out32
+}
+
+/// Extract zero-parameter Slovenian AI-detection features (`track_b_sl: float32[N, 173]`).
+///
+/// Uses static Slovenian closed-class function-word/particle/suffix lists with
+/// Cyrillic/Greek->Latin confusable folding and zero learned weights.
+/// Use `ai_distill_sl_feature_names()` for exact column names.
+#[pyfunction]
+#[pyo3(signature = (texts, max_sents = 200))]
+pub fn extract_ai_distill_sl_batch<'py>(
+    py: Python<'py>,
+    texts: Vec<String>,
+    max_sents: usize,
+) -> Bound<'py, PyArray2<f32>> {
+    let results: Vec<[f32; N_TRACK_B_SL]> = py.allow_threads(|| {
+        texts
+            .par_iter()
+            .map(|t| extract_track_b_sl_one(t.as_str(), max_sents))
+            .collect()
+    });
+    let rows: Vec<Vec<f32>> = results.iter().map(|r| r.to_vec()).collect();
+    PyArray2::from_vec2(py, &rows).expect("track_b_sl PyArray2")
+}
+
+/// Return the 173 feature names matching `extract_ai_distill_sl_batch`.
+#[pyfunction]
+pub fn ai_distill_sl_feature_names() -> Vec<String> {
+    let mut b = Vec::with_capacity(N_TRACK_B_SL);
+    let f4_chans = [
+        "open_conn", "open_neg", "fw_rate", "clitic_rate", "pron_rate",
+        "prep_rate", "sub_rate", "disc_formal_rate", "human_particle_rate",
+        "archaic_rate", "fw_rel_mean", "fw_opener", "suf_verb_inf",
+        "suf_nom_abstr", "suf_adj_ski", "suf_part_l", "suf_case_obl",
+    ];
+    for st in ["mean", "std", "mad", "lag1", "lag2", "jump"] {
+        for ch in f4_chans {
+            b.push(format!("f4_sl_{ch}_{st}"));
+        }
+    }
+    for s in [
+        "f4_sl_fw_m1_mean", "f4_sl_fw_m1_std", "f4_sl_fw_m1_iqr", "f4_sl_fw_m1_p9010",
+        "f4_sl_fw_sm1_std", "f4_sl_fw_sm1_mad",
+        "f4_sl_fw_m2_mean", "f4_sl_fw_m2_std", "f4_sl_fw_m2_iqr",
+    ] {
+        b.push(s.to_string());
+    }
+    for pref in ["f4_sl_fw_pos", "f4_sl_dm_pos"] {
+        for st in ["bin0", "bin1", "bin2", "bin3", "ent"] {
+            b.push(format!("{pref}_{st}"));
+        }
+    }
+    for s in [
+        "f4_sl_open_in_pa_a", "f4_sl_open_da_ko_ce", "f4_sl_clause_open_ki_da",
+        "f4_sl_clause_clitic_pos2", "f4_sl_opener_ent",
+        "f4_sl_p1_vs_p3", "f4_sl_p1_rate", "f4_sl_p2_rate", "f4_sl_p3_rate",
+        "f4_sl_dm_vs_particle", "f4_sl_se_rate", "f4_sl_je_so_rate",
+        "f4_sl_pa_rate", "f4_sl_ter_vs_in",
+        "f4_sl_vendar_simplex", "f4_sl_ampak_simplex", "f4_sl_toda_simplex",
+        "f4_sl_saj_vs_ker", "f4_sl_zgolj_le_vs_samo", "f4_sl_neg_rate",
+    ] {
+        b.push(s.to_string());
+    }
+    for s in [
+        "f5b_sl_morph_h1", "f5b_sl_morph_h1_norm", "f5b_sl_morph_m1_mean",
+        "f5b_sl_morph_m1_std", "f5b_sl_morph_m1_iqr", "f5b_sl_morph_m1_p9010",
+        "f5b_sl_morph_sm1_std", "f5b_sl_morph_sm1_mad", "f5b_sl_morph_m2_mean",
+        "f5b_sl_morph_m2_std", "f5b_sl_morph_m2_iqr", "f5b_sl_morph_m2_p9010",
+        "f5b_sl_morph_gap_mean", "f5b_sl_morph_gap_cv", "f5b_sl_morph_lz78_full",
+        "f5b_sl_morph_lz78_win_mean", "f5b_sl_morph_lz78_win_std",
+        "f5b_sl_morph_lz78_win_iqr",
+    ] {
+        b.push(s.to_string());
+    }
+    for s in [
+        "f5b_sl_bnd_comma_ki_da", "f5b_sl_bnd_comma_coord", "f5b_sl_bnd_comma_prep",
+        "f5b_sl_bnd_open_disc", "f5b_sl_bnd_open_part", "f5b_sl_bnd_open_pron",
+        "f5b_sl_bnd_open_prep", "f5b_sl_bnd_pre_comma_long", "f5b_sl_bnd_post_comma_fw",
+        "f5b_sl_bnd_pre_period_long", "f5b_sl_bnd_pre_period_short",
+        "f5b_sl_bnd_colon_content", "f5b_sl_bnd_semi_disc", "f5b_sl_bnd_quote_report",
+    ] {
+        b.push(s.to_string());
+    }
+    debug_assert_eq!(b.len(), N_TRACK_B_SL);
+    b
 }

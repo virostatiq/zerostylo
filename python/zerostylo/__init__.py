@@ -6,6 +6,7 @@ from zerostylo._zerostylo import (
     RustEnglishSkeletonTokenizer,
     RustSkeletonTokenizer,
     ai_distill_feature_names,
+    ai_distill_sl_feature_names,
     classical_similarity_matrix,
     clean_reddit_comment_rs,
     clean_reddit_comments_batch_rs,
@@ -18,6 +19,7 @@ from zerostylo._zerostylo import (
     extract_age_batch,
     extract_age_streams,
     extract_ai_distill_batch,
+    extract_ai_distill_sl_batch,
     extract_features_v2_batch,
     extract_fixed_vocab_counts,
     extract_gender_v2_batch,
@@ -86,7 +88,7 @@ transform_tfidf_batch = transform_tfidf_batch_rs
 fit_standard_scaler = fit_standard_scaler_rs
 standardize_clip_l2 = standardize_clip_l2_rs
 
-__version__ = "0.2.0"
+__version__ = "0.3.0"
 
 __all__ = [
     "__version__",
@@ -115,8 +117,10 @@ __all__ = [
     "prosody_feature_names",
     # Zero-parameter AI-detection features
     "extract_ai_distill_batch",
+    "extract_ai_distill_sl_batch",
     "extract_shuffle_excess_batch",
     "ai_distill_feature_names",
+    "ai_distill_sl_feature_names",
     "shuffle_excess_feature_names",
     # Unified features & spectrograms
     "extract_features_v2_batch",

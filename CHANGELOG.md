@@ -2,6 +2,11 @@
 
 All notable changes to `zerostylo` are documented in this file.
 
+## [0.3.0] - 2026-12-30
+
+### Added
+- **Slovenian `TrackB_SL` (`173d`) AI-Detection Primitives:** Pure-Rust, zero-NLP, zero-learned-weight Slovenian closed-class feature extractor (`extract_ai_distill_sl_batch` and `ai_distill_sl_feature_names`) mirroring `TrackB_EN`: 17×6 per-sentence SL prosody+dynamics (`clitic`, `pron`, `prep`, `sub`, `disc_formal`, `human_particle`, `archaic`, and SL suffix classes), SL FW-only Markov-1/2, FW/DM positional profiles, 20 SL closed-class simplexes & anchors (`vendar/ampak/toda`, `saj/ker`, `zgolj/le/samo`, `se`, `pa`, `ter/in`, clause-position-2 clitics), 11-class SL morph-skeleton Markov-1/2 + gaps + LZ78, and 14 SL punctuation-anchored syntactic boundary ratios.
+
 ## [0.2.0] - 2026-12-28
 
 ### Added

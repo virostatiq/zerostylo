@@ -40,8 +40,10 @@ fn _zerostylo(m: &Bound<'_, PyModule>) -> PyResult<()> {
 
     // Zero-parameter AI-detection & structural-rhythm features + registries
     m.add_function(wrap_pyfunction!(ai_distill::extract_ai_distill_batch, m)?)?;
+    m.add_function(wrap_pyfunction!(ai_distill::extract_ai_distill_sl_batch, m)?)?;
     m.add_function(wrap_pyfunction!(ai_distill::extract_shuffle_excess_batch, m)?)?;
     m.add_function(wrap_pyfunction!(ai_distill::ai_distill_feature_names, m)?)?;
+    m.add_function(wrap_pyfunction!(ai_distill::ai_distill_sl_feature_names, m)?)?;
     m.add_function(wrap_pyfunction!(ai_distill::shuffle_excess_feature_names, m)?)?;
 
     // Per-sentence prosody, dispersion, dynamics, spans & registries
