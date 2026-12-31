@@ -115,7 +115,7 @@ pu_3scale, lm_3scale = zerostylo.extract_spectrogram_3scale_batch(
 
 ![Positional Stylometric Spectrograms](assets/positional_spectrogram.png)
 
-### 5. Zero-Parameter AI-Detection & Structural-Rhythm Features
+### 5. Zero-Parameter AI-Detection & Structural-Rhythm Features (`v0.3`)
 
 ```python
 import zerostylo
@@ -130,6 +130,19 @@ a_names, b_names = zerostylo.ai_distill_feature_names()
 
 # 30d seeded shuffle-null sequential excess features
 shuf = zerostylo.extract_shuffle_excess_batch([clean], max_sents=200, n_shuffles=5)
+
+# v0.3.0: 8d raw-surface typography & orthographic hygiene stats
+typo = zerostylo.extract_typography_stats_batch([markdown_doc])
+typo_names = zerostylo.typography_stat_names()
+
+# v0.3.1: Unified 492d English extractor (track_a + track_b_en + shuffle_excess + polar_rigidity_3d + typography_8d)
+X_en = zerostylo.extract_en_492_batch([markdown_doc])
+en_names = zerostylo.en_492_feature_names()
+
+# Optional thin LightGBM wrapper (lazy-imports lightgbm; zerostylo itself stays numpy-only)
+det = zerostylo.EnAiDetector("path/to/en_492d_3cls.txt")
+report = det.scan_document(markdown_doc, window_words=400, stride_words=200)
+# report["contrast_indices"] flags Mode-C rewrite spikes via zerostylo.flag_relative_contrast_spikes()
 ```
 
 For document-level splice / AI-regularity highlighting, [`examples/07_windowed_ai_annotation.py`](examples/07_windowed_ai_annotation.py) slides a 5-sentence window over exact Unicode spans and combines medoid style-shift with `481d` model-free regularity cues (and shows the 1-line hook to plug in an external `LightGBM` / `LogisticRegression` classifier):
@@ -234,6 +247,7 @@ Measured on full multi-thousand-document research corpora:
 | **Cross-register Conflict `C`** | True vs. false pair consensus | `compute_conflict_score` | **`0.9006` ROC-AUC** | Zero training (`328` cross-register pairs) |
 | **RAID** (EN, 11 LLMs, 8 attacks) | AI detection (`LOMO` / `LORO` / `Atk`) | `track_a + track_b_en + shuffle_excess` + external `LightGBM` | **`0.9902` / `0.8942` / `0.9762`** | `paraphrase 0.973`, zero neural weights |
 | **EditLens ICLR** (EN, 2025 LLMs) | Human vs. AI / Edit detection | `track_a + track_b_en + shuffle_excess` + external `LightGBM` | **`0.9928` / `0.8976`** | `llama` OOD `0.9304 / 0.8844` |
+| **Late-2026 Frontier EN** (10 pre-2022 genres, `Mode A` & `Mode C`) | Opus 5.5/5.6 & Gemini 4 / Blind `gpt-5.5`, `deepseek-v4-pro`, `grok-4.7` | `extract_en_492_batch` (`492d`) + external 3-class `LightGBM` | **`0.9506` / `0.9233` AUC** | `0.23%` pre-2022 FPR@85% (`0/1,162` ESL, `Top-1 0.967`) |
 | **SloLitAA** (SL literary, 20 authors) | Authorship (`LOBO` / Work F1) | `fw_rate` (`0M` neural) + external `LinearSVC` | **`0.9608` / `1.0000`** | Zero literary training |
 | **siParl 4.0** (SL parliament, 1990–2022) | Speaker-disjoint Age & Ideology | `fw_rate` + external linear probe | **Age `r=0.644` / Ideo `0.840` AUC** | `2017–2020` window (beats TF-IDF on Age) |
 
@@ -244,7 +258,7 @@ Measured on full multi-thousand-document research corpora:
 | Text normalization | `normalize_structured_text`, `normalize_structured_text_batch` |
 | Skeleton tokenizers | `SkeletonTokenizer`, `EnglishSkeletonTokenizer` (`normalize_confusables=True`) |
 | Prosody & spans | `extract_prosodic_features`, `extract_prosodic_batch`, `extract_sentence_frames`, `prosody_frame_names`, `prosody_feature_names` |
-| AI-detection primitives | `extract_ai_distill_batch`, `extract_ai_distill_sl_batch`, `extract_shuffle_excess_batch`, `ai_distill_feature_names`, `ai_distill_sl_feature_names`, `shuffle_excess_feature_names` |
+| AI-detection primitives | `extract_ai_distill_batch`, `extract_ai_distill_sl_batch`, `extract_shuffle_excess_batch`, `extract_typography_stats_batch`, `extract_en_492_batch`, `EnAiDetector`, `ai_distill_feature_names`, `ai_distill_sl_feature_names`, `shuffle_excess_feature_names`, `typography_stat_names`, `en_492_feature_names`, `flag_relative_contrast_spikes` |
 | Features & spectrograms | `extract_features_v2_batch`, `dense_stat_names`, `extract_spectrogram_soft_batch`, `extract_spectrogram_3scale_batch` |
 | TF-IDF & scaling | `fit_tfidf_vocab`, `transform_tfidf_batch`, `fit_standard_scaler`, `standardize_clip_l2` |
 | Classical & retrieval | `zscore_by_corpus`, `rank_probit_transform`, `classical_similarity_matrix`, `general_impostors_matrix`, `symz_matrix`, `symz_topk`, `csls_topk` |
