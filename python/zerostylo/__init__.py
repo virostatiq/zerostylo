@@ -33,6 +33,7 @@ from zerostylo._zerostylo import (
     extract_shuffle_excess_batch,
     extract_spectrogram_3scale_batch,
     extract_spectrogram_soft_batch,
+    extract_typography_stats_batch,
     fit_fw_masked_bigrams,
     polar_rigidity_scalar_names,
     spectrogram_structural_names,
@@ -52,6 +53,7 @@ from zerostylo._zerostylo import (
     symz_topk,
     transform_fw_masked_bigrams_batch,
     transform_tfidf_batch_rs,
+    typography_stat_names,
     zscore_by_corpus,
 )
 from zerostylo.explain import (
@@ -67,6 +69,7 @@ from zerostylo.explain import (
     describe_feature,
     explain_outliers,
     explain_pair,
+    flag_relative_contrast_spikes,
     fuse_symz_scores,
     intra_doc_dispersion,
     length_residualize,
@@ -106,6 +109,8 @@ __all__ = [
     "parse_vert_batch",
     "compute_mattr",
     "compute_cadence_stats",
+    "extract_typography_stats_batch",
+    "typography_stat_names",
     "extract_fixed_vocab_counts",
     "fit_fw_masked_bigrams",
     "transform_fw_masked_bigrams_batch",
@@ -184,6 +189,7 @@ __all__ = [
     "punct_vs_syntax_divergence",
     "conditional_knn_spread",
     "intra_doc_dispersion",
+    "flag_relative_contrast_spikes",
     "fuse_symz_scores",
     # Corpus index & cross-checking
     "CorpusIndex",

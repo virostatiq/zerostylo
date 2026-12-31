@@ -15,6 +15,7 @@ mod skeleton_en;
 mod spectrogram;
 mod text_norm;
 mod tfidf;
+mod typography;
 mod vert;
 
 #[pymodule]
@@ -31,9 +32,11 @@ fn _zerostylo(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(vert::parse_vert_to_text, m)?)?;
     m.add_function(wrap_pyfunction!(vert::parse_vert_batch, m)?)?;
 
-    // Cadence, diversity & n-grams
+    // Cadence, diversity, typography & n-grams
     m.add_function(wrap_pyfunction!(cadence::compute_mattr, m)?)?;
     m.add_function(wrap_pyfunction!(cadence::compute_cadence_stats, m)?)?;
+    m.add_function(wrap_pyfunction!(typography::typography_stat_names, m)?)?;
+    m.add_function(wrap_pyfunction!(typography::extract_typography_stats_batch, m)?)?;
     m.add_function(wrap_pyfunction!(ngrams::extract_fixed_vocab_counts, m)?)?;
     m.add_function(wrap_pyfunction!(ngrams::fit_fw_masked_bigrams, m)?)?;
     m.add_function(wrap_pyfunction!(ngrams::transform_fw_masked_bigrams_batch, m)?)?;

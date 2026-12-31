@@ -145,7 +145,7 @@ def _py_h99_reference(sent: str, words: list[str], n_bins: int = 8, d_max: float
 
 
 def test_spectrogram_h99_geometry_parity():
-    assert zerostylo.__version__ == "0.2.0"
+    assert tuple(int(p) for p in zerostylo.__version__.split(".")[:2]) >= (0, 2)
     sent = "However, the quick brown fox jumps over the lazy dog in the quiet forest!"
     words = ["however", "the", "over", "in", "and"]
     ref = _py_h99_reference(sent, words, n_bins=8, d_max=8.0)

@@ -1049,3 +1049,52 @@ def fuse_symz_scores(
         view = symz_matrix(m) if apply_symz else m
         fused += wi * np.asarray(view, dtype=np.float64)
     return np.ascontiguousarray(fused, dtype=np.float32)
+
+
+def flag_relative_contrast_spikes(
+    probs: Sequence[float] | np.ndarray,
+    *,
+    hard_threshold: float = 0.70,
+    min_prob: float = 0.15,
+    min_delta: float = 0.15,
+    min_ratio: float = 5.0,
+    min_windows: int = 3,
+    median_floor: float = 0.02,
+) -> dict[str, Any]:
+    """Flag windows that spike sharply above the document median (H106b Mode C band).
+
+    Designed for sliding-window AI/paraphrase detection where rewritten passages
+    score several times above their surrounding human baseline while remaining
+    below hard absolute thresholds (e.g. ``0.70``).
+    """
+    arr = np.asarray(probs, dtype=np.float64).ravel()
+    n = int(arr.size)
+    if n == 0:
+        return {
+            "doc_median": 0.0,
+            "flags": np.zeros(0, dtype=bool),
+            "ratios": np.zeros(0, dtype=np.float64),
+            "deltas": np.zeros(0, dtype=np.float64),
+            "spike_indices": [],
+        }
+
+    doc_med = float(np.median(arr))
+    deltas = arr - doc_med
+    ratios = arr / max(doc_med, float(median_floor))
+    if n < int(min_windows):
+        flags = np.zeros(n, dtype=bool)
+    else:
+        flags = (
+            (arr < float(hard_threshold))
+            & (arr >= float(min_prob))
+            & (deltas >= float(min_delta))
+            & (ratios >= float(min_ratio))
+        )
+
+    return {
+        "doc_median": doc_med,
+        "flags": flags,
+        "ratios": ratios,
+        "deltas": deltas,
+        "spike_indices": [int(i) for i in np.flatnonzero(flags)],
+    }

@@ -244,15 +244,15 @@ Measured on full multi-thousand-document research corpora:
 | Text normalization | `normalize_structured_text`, `normalize_structured_text_batch` |
 | Skeleton tokenizers | `SkeletonTokenizer`, `EnglishSkeletonTokenizer` (`normalize_confusables=True`) |
 | Prosody & spans | `extract_prosodic_features`, `extract_prosodic_batch`, `extract_sentence_frames`, `prosody_frame_names`, `prosody_feature_names` |
-| AI-detection primitives | `extract_ai_distill_batch`, `extract_shuffle_excess_batch`, `ai_distill_feature_names`, `shuffle_excess_feature_names` |
+| AI-detection primitives | `extract_ai_distill_batch`, `extract_ai_distill_sl_batch`, `extract_shuffle_excess_batch`, `ai_distill_feature_names`, `ai_distill_sl_feature_names`, `shuffle_excess_feature_names` |
 | Features & spectrograms | `extract_features_v2_batch`, `dense_stat_names`, `extract_spectrogram_soft_batch`, `extract_spectrogram_3scale_batch` |
 | TF-IDF & scaling | `fit_tfidf_vocab`, `transform_tfidf_batch`, `fit_standard_scaler`, `standardize_clip_l2` |
 | Classical & retrieval | `zscore_by_corpus`, `rank_probit_transform`, `classical_similarity_matrix`, `general_impostors_matrix`, `symz_matrix`, `symz_topk`, `csls_topk` |
-| Cadence & corpus | `parse_vert_to_text`, `parse_vert_batch`, `compute_mattr`, `compute_cadence_stats`, `extract_fixed_vocab_counts` |
+| Cadence, typography & corpus | `parse_vert_to_text`, `parse_vert_batch`, `compute_mattr`, `compute_cadence_stats`, `extract_typography_stats_batch`, `typography_stat_names`, `extract_fixed_vocab_counts` |
 | Social cleaners | `clean_reddit_comment`, `clean_reddit_comments_batch`, `clean_reddit_en_comment`, `clean_reddit_en_comments_batch` |
 | Demographics (SL) | `extract_gender_v2_*`, `extract_region_*`, `extract_age_*` |
 | Built-in vocabs | `list_vocabs`, `load_vocab`, `vocab_path` |
-| Explainability | `compute_conflict_score`, `describe_feature`, `explain_pair`, `explain_outliers` |
+| Explainability | `compute_conflict_score`, `describe_feature`, `explain_pair`, `explain_outliers`, `flag_relative_contrast_spikes` |
 | Indexing & cross-check | `CorpusIndex`, `QueryHit`, `CrossCheckPair` |
 
 Legacy `Rust*` and `*_rs` names remain exported at top level for backward compatibility.

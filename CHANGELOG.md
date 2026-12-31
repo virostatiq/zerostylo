@@ -2,10 +2,12 @@
 
 All notable changes to `zerostylo` are documented in this file.
 
-## [0.3.0] - 2026-12-30
+## [0.3.0] - 2026-12-31
 
 ### Added
 - **Slovenian `TrackB_SL` (`173d`) AI-Detection Primitives:** Pure-Rust, zero-NLP, zero-learned-weight Slovenian closed-class feature extractor (`extract_ai_distill_sl_batch` and `ai_distill_sl_feature_names`) mirroring `TrackB_EN`: 17×6 per-sentence SL prosody+dynamics (`clitic`, `pron`, `prep`, `sub`, `disc_formal`, `human_particle`, `archaic`, and SL suffix classes), SL FW-only Markov-1/2, FW/DM positional profiles, 20 SL closed-class simplexes & anchors (`vendar/ampak/toda`, `saj/ker`, `zgolj/le/samo`, `se`, `pa`, `ter/in`, clause-position-2 clitics), 11-class SL morph-skeleton Markov-1/2 + gaps + LZ78, and 14 SL punctuation-anchored syntactic boundary ratios.
+- **Typography & Orthographic Hygiene (`8d`):** Pure-Rust, `rayon`-parallel `extract_typography_stats_batch` and `typography_stat_names` (`missing_space_after_punct_rate`, `space_before_punct_rate`, `multi_punct_rate`, `cap_sent_start_rate`, `all_caps_word_rate`, `diacritic_sibilant_ratio`, `sl_diacritic_drop_rate`, `double_space_rate`) from `H100` Phase 1.5 — URL/decimal-safe and unambiguous Slovenian caron-drop detection.
+- **Relative-Contrast `Mode C` Spike Detector (`zerostylo.explain`):** `flag_relative_contrast_spikes(probs, hard_threshold=0.70, min_prob=0.15, min_delta=0.15, min_ratio=5.0, min_windows=3)` distilled from `H106b` to surface human→LLM rewritten passages that spike sharply above the document median while staying below hard absolute cutoffs.
 
 ## [0.2.0] - 2026-12-28
 
