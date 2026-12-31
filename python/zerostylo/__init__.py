@@ -56,6 +56,11 @@ from zerostylo._zerostylo import (
     typography_stat_names,
     zscore_by_corpus,
 )
+from zerostylo.en_ai import (
+    EnAiDetector,
+    en_492_feature_names,
+    extract_en_492_batch,
+)
 from zerostylo.explain import (
     ChunkDispersion,
     DispersionReport,
@@ -91,7 +96,7 @@ transform_tfidf_batch = transform_tfidf_batch_rs
 fit_standard_scaler = fit_standard_scaler_rs
 standardize_clip_l2 = standardize_clip_l2_rs
 
-__version__ = "0.3.0"
+__version__ = "0.3.1"
 
 __all__ = [
     "__version__",
@@ -127,6 +132,9 @@ __all__ = [
     "ai_distill_feature_names",
     "ai_distill_sl_feature_names",
     "shuffle_excess_feature_names",
+    "en_492_feature_names",
+    "extract_en_492_batch",
+    "EnAiDetector",
     # Unified features & spectrograms
     "extract_features_v2_batch",
     "dense_stat_names",
