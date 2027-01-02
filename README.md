@@ -1,5 +1,7 @@
 # `zerostylo`
 
+**Documentation:** [virostatiq.github.io/zerostylo](https://virostatiq.github.io/zerostylo/) · **Live Browser Demo (SL/EN WASM):** [virostatiq.com/projects/zerostylo](https://virostatiq.com/projects/zerostylo/) · **Agent Guide:** [`llms.txt`](llms.txt)
+
 Fast, **model-free**, **zero-NLP** stylometry primitives implemented in Rust (`rayon`-parallel) with Python bindings (`abi3-py310` Stable ABI, NumPy-only runtime dependency).
 
 - **Zero external NLP dependencies:** no POS taggers, lemmatizers, dependency parsers, or pretrained language models.

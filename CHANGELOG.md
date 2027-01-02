@@ -2,6 +2,12 @@
 
 All notable changes to `zerostylo` are documented in this file.
 
+## [0.3.1] - 2026-12-31
+
+### Added
+- **Unified English `492d` AI-Detection Helpers (`zerostylo.en_ai`):** Added `en_492_feature_names()` and `extract_en_492_batch()` combining `TrackA` (`278d`), `TrackB_EN` (`173d`), `L1_shuffle_excess` (`30d`), `polar_rigidity` (`3d`), and raw-surface `typography_stats` (`8d`) in a single call (normalizing structured text for the first 484 features and running typography stats on raw text).
+- **`EnAiDetector` Wrapper (`zerostylo.en_ai`):** Thin optional LightGBM wrapper (lazy-imports `lightgbm`; `zerostylo` itself remains NumPy-only) supporting whole-document scoring and sliding-window `scan_document()` with `flag_relative_contrast_spikes()` for `Mode C` rewrite bands.
+
 ## [0.3.0] - 2026-12-31
 
 ### Added

@@ -26,8 +26,16 @@ classifiers = [
     "Topic :: Scientific/Engineering :: Information Analysis",
 ]
 
+[project.optional-dependencies]
+docs = [
+    "mkdocs>=1.6",
+    "mkdocs-material>=9.5",
+    "mkdocstrings[python]>=0.27",
+]
+
 [project.urls]
 Homepage = "https://github.com/virostatiq/zerostylo"
+Documentation = "https://virostatiq.github.io/zerostylo/"
 Repository = "https://github.com/virostatiq/zerostylo"
 Issues = "https://github.com/virostatiq/zerostylo/issues"
 

@@ -1,0 +1,85 @@
+site_name: zerostylo
+site_description: Fast, model-free, zero-NLP stylometry primitives in Rust with Python bindings
+site_url: https://virostatiq.github.io/zerostylo/
+repo_url: https://github.com/virostatiq/zerostylo
+repo_name: virostatiq/zerostylo
+edit_uri: edit/master/docs/
+
+theme:
+  name: material
+  palette:
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: teal
+      accent: cyan
+      toggle:
+        icon: material/brightness-4
+        name: Switch to light mode
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: teal
+      accent: cyan
+      toggle:
+        icon: material/brightness-7
+        name: Switch to dark mode
+  features:
+    - navigation.tabs
+    - navigation.sections
+    - navigation.top
+    - navigation.instant
+    - navigation.tracking
+    - search.suggest
+    - search.highlight
+    - content.code.copy
+    - content.tabs.link
+    - toc.follow
+
+markdown_extensions:
+  - admonition
+  - pymdownx.details
+  - pymdownx.superfences
+  - pymdownx.tabbed:
+      alternate_style: true
+  - pymdownx.highlight:
+      anchor_linenums: true
+  - pymdownx.inlinehilite
+  - attr_list
+  - md_in_html
+  - tables
+  - toc:
+      permalink: true
+
+plugins:
+  - search
+  - mkdocstrings:
+      default_handler: python
+      handlers:
+        python:
+          options:
+            docstring_style: numpy
+            show_source: false
+            merge_init_into_class: true
+            separate_signature: true
+            show_signature_annotations: true
+            members_order: source
+            allow_inspection: true
+
+nav:
+  - Home: index.md
+  - User Guide:
+      - Getting Started: guide/getting-started.md
+      - Authorship Attribution: guide/authorship.md
+      - Corpus Indexing & Cross-Check: guide/corpus-index.md
+      - Spectrograms & Flow Distillations: guide/spectrograms.md
+      - AI Detection & Normalization: guide/ai-detection.md
+      - Forensic Explainability: guide/explainability.md
+  - Examples: examples.md
+  - Benchmarks: benchmarks.md
+  - API Reference:
+      - Overview: api/index.md
+      - Core Rust Primitives: api/core.md
+      - English 492d AI Detector: api/en-ai.md
+      - Explainability & Whitening: api/explain.md
+      - Corpus Index: api/corpus-index.md
+      - Built-in Vocabularies: api/vocabs.md
+  - Changelog: changelog.md

@@ -1,0 +1,123 @@
+# zerostylo — Agent Guide (`llms.txt`)
+
+`zerostylo` is a fast, **model-free**, **zero-NLP** stylometry library implemented in Rust (`rayon`-parallel) with Python bindings (`abi3-py310`, NumPy-only runtime dependency). It ships **no** pretrained language models, **no** POS taggers/lemmatizers/parsers, and **no** trained classifier weights. It includes curated built-in English & Slovenian closed-class vocabularies (`~95 KB`) and works language-agnostically on any script/language.
+
+Install: `pip install zerostylo` (or `maturin develop --release`). Import: `import zerostylo`.
+
+---
+
+## 1. Task → Recipe Decision Table
+
+| Task | Recipe |
+| :--- | :--- |
+| **Authorship attribution on ANY language** (DE, FR, ES, HR, etc.) | `extract_prosodic_batch(texts, lang_agnostic=True)` (`P60`) + `extract_ai_distill_batch(texts)[0]` (`track_a`, `278d`, **zero words**) + `fit_tfidf_vocab(texts, analyzer="char_wb", ngram_min=3, ngram_max=5)` + `transform_tfidf_batch` -> `hstack` -> `zscore_by_corpus` -> `classical_similarity_matrix(..., metric="wurzburg_cos")` -> `symz_matrix`. Or pass a custom `vocab=[...]` to `CorpusIndex.from_texts(...)`. |
+| **Choosing a built-in English vocab** | `"en_fw"` (`313` words) for short texts (`< 300w`); `"en_skeleton_1k"` (`1,618` entries, same speed) for essays/articles/books (`>= 500w`); `"en_skeleton_8k"` (`7,982` entries) for high-precision / large-scale attribution. |
+| **One-to-many search over many authors** | Build `idx = zerostylo.CorpusIndex.from_texts(texts, ids, vocab="en_fw")` -> `idx.save(dir)` / `CorpusIndex.load(dir)` -> `idx.query_text(unknown, top_k=10, method="symz")` -> check `gap_to_next` and `idx.explain(unknown, hits[0].id)`. |
+| **Many-to-many alias / duplicate cross-check** | `idx.cross_check(top_k=10, min_score=2.0, mutual_only=True)` (uses streaming `symz_topk`, never builds an `N×N` matrix). Prioritize `mutual_top1=True` + high `score` + low `conflict_score` (near `1.0`). |
+| **Cross-register attribution** (e.g., essays vs. social posts) | Pass `registers=[...]` to `CorpusIndex.from_texts(...)` so each register is Z-scored separately, then query with `idx.query_text(text, register="social")`. |
+| **Intrinsic plagiarism / ghostwritten-section / splice scan** | `frames, spans = extract_sentence_frames(doc, lang_agnostic=True)` + `fnames = prosody_frame_names(lang_agnostic=True)` -> `explain_outliers(doc, frames, spans, fnames, top_k=5, z_threshold=2.0)`. For long docs, chunk into overlapping 500–800w windows and build a `CorpusIndex` or compute distance to document medoid. |
+| **Train a custom AI / LLM detector** | **Always** run `clean = normalize_structured_text_batch(texts)` first if docs may contain Markdown/RST/bullets. Then `ta, tb = extract_ai_distill_batch(clean)` (`ta`: `278d` strictly lang-agnostic; `tb`: `173d` static EN) + `sh = extract_shuffle_excess_batch(clean, max_sents=200, n_shuffles=5)` (`30d`). Fit an external `LightGBM` (`max_depth=4`) or `LogisticRegression`. |
+| **Short texts (`< 5` sentences)** | Lower `min_sents=1..3` in `extract_prosodic_batch`, or use `extract_spectrogram_soft_batch(..., unit="tweet")` + `char_wb` TF-IDF (`fit_tfidf_vocab`). Concatenate multiple short posts per author (`>= 300–500` words) whenever possible. |
+| **Adversarial homoglyph / ZWS defense** | `SkeletonTokenizer` and `EnglishSkeletonTokenizer` default to `normalize_confusables=True` (strips U+200B/200C/200D/FEFF/2060 and folds 36 Cyrillic/Greek lookalikes to Latin). `extract_ai_distill_batch` and `extract_shuffle_excess_batch` are inherently homoglyph/ZWS-safe. |
+| **Reference-only journalism / editorial attribution (*Delo* v2.1 recipe)** | `vocab, idf = fit_fw_masked_bigrams(ref_texts, fw, min_df=5)` + `transform_fw_masked_bigrams_batch(..., idf=idf)` (`Bigrams_FW`, drops `<MASK>→<MASK>`) + `WithinAuthorWhitener(shrink=0.25, sqrt_rates=True).fit(X_ref, y_ref).score_centroids(X_query, X_ref, y_ref)` (or `whiten_within_author`). |
+| **Maximum-accuracy multi-view attribution (`SymZ` Late Fusion)** | Fuse per-block similarity matrices via `fuse_symz_scores([...], weights=[...])` instead of truncating high-dim views. **Zero-Content:** `0.45 JointStyle_whitened + 0.25 FW_tier2 + 0.20 Bigrams_FW + 0.10 Spec_dual_edge_log`. **Style + CharWB 3–5:** `0.40/0.15/0.15/0.05 + 0.25 CharWB_8k`. **Closed-Set Same-Register:** `0.35/0.10/0.10/0.05 + 0.25 CharWB_8k + 0.15 Lexical_10k`. |
+| **Length-invariant positional spectrograms (`H99`)** | `extract_spectrogram_soft_batch(..., x_scale="dual_edge_log")` or `x_scale="polar_2d_fan"` (`+53%–60%` MRR over `linear_char` at exact 8-bin parity, zero extra dims). |
+| **Zero-label AI rigidity / originality diagnostics (`H99` / `H97`)** | `csr, scalars = extract_polar_rigidity_batch(texts, ...)` (`r_weighted_mean`) + `length_residualize(scores, n_words, mean_sent_len)` + `conditional_knn_spread(what_vecs, where_vecs, k=16)` + `punct_vs_syntax_divergence(pu_a, lm_a, pu_b, lm_b)`. |
+| **Long-doc / timeline splice & mixed-provenance scan** | `intra_doc_dispersion(text_or_chunks, words=..., x_scale="dual_edge_log")` -> `DispersionReport` (`.suspect_indices`, `.to_dict()`, `.to_markdown()`). |
+| **Explain any vector pair** | `explain_pair(u, v, feature_names, metric="cosine" \| "l1", top_k=15, block_slices=None)` -> `.to_dict()` or `.to_markdown()`. |
+
+---
+
+## 2. Exact API Cheatsheet (Shapes, Dtypes & Enums)
+
+### High-Level Helpers
+- `list_vocabs() -> list[str]` — `['en_fw', 'en_skeleton_1k', 'en_skeleton_8k', 'sl_invariable', 'sl_tier1', 'sl_tier2']`
+- `load_vocab(name: str) -> list[str]`
+- `vocab_path(name: str) -> Path`
+- `CorpusIndex.from_texts(texts, ids, *, vocab="en_fw", include_prosody=True, lang_agnostic=True, clip=6.0, registers=None, metadata=None)`
+- `CorpusIndex.save(dir_path)` / `CorpusIndex.load(dir_path)` — `vectors.npy` (`float16`), `scaler.npz`, `meta.json` (no pickle)
+- `CorpusIndex.query_text(text, *, top_k=10, method="symz"|"csls", csls_k=10, register=None) -> list[QueryHit]`
+- `CorpusIndex.query_id(doc_id, *, top_k=10, method="symz"|"csls", csls_k=10) -> list[QueryHit]`
+- `CorpusIndex.cross_check(*, top_k=10, min_score=2.0, mutual_only=True, method="symz"|"csls", csls_k=10) -> list[CrossCheckPair]`
+- `CorpusIndex.explain(query_or_id, target_id, *, top_k=10, metric="cosine"|"l1", register=None) -> PairExplanation`
+
+### Normalization & Tokenizers
+- `normalize_structured_text(text: str) -> str`
+- `normalize_structured_text_batch(texts: Sequence[str]) -> list[str]`
+- `SkeletonTokenizer(tok_to_id, suf4, suf3, suf2, morph_other, normalize_confusables=True)` (Slovenian)
+- `EnglishSkeletonTokenizer(tok_to_id, suf4, suf3, suf2, morph_other, normalize_confusables=True)` (English; also `encode_text_with_char_hash(text, n_buckets=2048)`)
+
+### Feature Extraction & Registries
+- `extract_prosodic_features(text, max_sents=200, min_sents=5, lang_agnostic=False) -> (p: f32[96|60], dyn: f32[96|60], has_prosody: bool)`
+- `extract_prosodic_batch(texts, max_sents=200, min_sents=5, lang_agnostic=False) -> (p: f32[N, 96|60], dyn: f32[N, 96|60], has_prosody: u8[N])`
+- `extract_sentence_frames(text, max_sents=200, lang_agnostic=False) -> (frames: f32[S, 32|20], spans: list[tuple[int, int]])` *(Unicode char offsets safe for `text[s:e]`)*
+- `prosody_frame_names(lang_agnostic=False) -> list[str]` (`32` or `20`)
+- `prosody_feature_names(lang_agnostic=False) -> (p_names, dyn_names)` (`96/96` or `60/60`)
+- `extract_ai_distill_batch(texts, max_sents=200) -> (track_a: f32[N, 278], track_b_en: f32[N, 173])`
+- `extract_ai_distill_sl_batch(texts, max_sents=200) -> f32[N, 173]` *(Slovenian closed-class `TrackB_SL`)*
+- `extract_shuffle_excess_batch(texts, max_sents=200, n_shuffles=5) -> f32[N, 30]`
+- `ai_distill_feature_names() -> (list[str][278], list[str][173])`
+- `ai_distill_sl_feature_names() -> list[str][173]`
+- `shuffle_excess_feature_names() -> list[str][30]`
+- `extract_typography_stats_batch(texts) -> f32[N, 8]` & `typography_stat_names() -> list[str][8]` *(URL/decimal-safe spacing hygiene, caps, sibilant ratio, SL caron-drop proxy)*
+- `extract_spectrogram_soft_batch(texts, words, morph_suffixes, morph_prefixes, unit="sentence"|"clause"|"tweet", min_tweet_chars=12, n_bins=8, x_scale="linear_char"|"linear_tok"|"chebyshev_char"|"dual_edge_log"|"polar_2d_fan", d_max=8.0) -> f32[N, n_features * n_bins]`
+- `extract_spectrogram_3scale_batch(texts, words, morph_suffixes, morph_prefixes, min_tweet_chars=12, n_bins=8, x_scale="linear_char"|"linear_tok"|"chebyshev_char"|"dual_edge_log"|"polar_2d_fan", d_max=8.0) -> (punct_3scale: f32[N, 3*20*n_bins], lex_morph_3scale: f32[N, 3*(n_features-20)*n_bins])`
+- `spectrogram_structural_names() -> list[str][23]`
+- `extract_polar_rigidity_batch(texts, words, morph_suffixes, morph_prefixes, unit="sentence"|"clause"|"tweet", min_tweet_chars=12, eb_alpha=3.0, min_active_count=2) -> (csr: f32[N, F, 3], scalars: f32[N, 3])`
+- `polar_rigidity_scalar_names() -> list[str]` (`['r_weighted_mean', 'r_unweighted_mean', 'r_std']`)
+- `extract_fixed_vocab_counts(texts, vocab: dict[str, int], ngram_min=3, ngram_max=5, mode="char"|"word") -> f32[N, V]`
+- `fit_fw_masked_bigrams(texts, fw_vocab, min_df=5, max_features=None, split_single_newline=False) -> (vocab: list[str], idf: f32[V])`
+- `transform_fw_masked_bigrams_batch(texts, fw_vocab, bigram_vocab, idf=None, sqrt_tf=True, l2_norm=True, split_single_newline=False) -> f32[N, V]`
+- `fit_tfidf_vocab(texts, analyzer="word"|"char_wb", ngram_min=1, ngram_max=2, max_features=2500) -> (vocab: list[str], idf: f32[V])`
+- `transform_tfidf_batch(texts, vocab, idf, analyzer="word"|"char_wb", ngram_min=1, ngram_max=2, sublinear_tf=True) -> f32[N, V]`
+- `extract_features_v2_batch(texts, allowed_words, invariable_words) -> (streams: list[tuple[9 str]], dense: f64[N, 27])`
+- `dense_stat_names() -> list[str][27]`
+- `compute_mattr(words: list[str], window=100) -> float`
+- `compute_cadence_stats(text: str, allowed_fw: set[str]) -> dict[str, float]`
+
+### Scaling, Classical Metrics & Streaming Retrieval
+- `fit_standard_scaler(x: f32[N, D]) -> (mu: f32[D], sd: f32[D])`
+- `standardize_clip_l2(x: f32[N, D], mu: f32[D], sd: f32[D], clip_val=5.0) -> f32[N, D]`
+- `zscore_by_corpus(x: f32[N, D], clip=6.0) -> f32[N, D]`
+- `rank_probit_transform(x: f32[N, D]) -> f32[N, D]`
+- `classical_similarity_matrix(q: f32[N_q, D], p: f32[N_p, D], metric) -> f32[N_q, N_p]`
+  - Accepted `metric` literals: `"burrows_l1"`, `"wurzburg_cos"`, `"canberra"`, `"ruzicka"`, `"quadratic_l2"`
+- `general_impostors_matrix(q, p, n_iter=100, feat_frac=0.5, n_impostors=50, metric="wurzburg_cos", seed=42) -> f32[N_q, N_p]`
+- `symz_matrix(s: f32[N_q, N_p]) -> f32[N_q, N_p]`
+- `symz_topk(q: f32[N_q, D], p: f32[N_p, D], k=200, exclude_self=False) -> (idx: i64[N_q, k], scores: f32[N_q, k])`
+- `csls_topk(q: f32[N_q, D], p: f32[N_p, D], k_top=200, k_csls=10, exclude_self=False) -> (idx: i64[N_q, k_top], scores: f32[N_q, k_top])`
+
+### Explainability & v0.2 Distillations
+- `compute_conflict_score(contributions, block_slices=None, eps=1e-6) -> dict` (`conflict_score`, `consensus_ratio`, `net_sum`, `abs_sum`, `pos_sum`, `neg_sum`, `n_pos`, `n_neg`, `block_conflict`)
+- `describe_feature(name: str, direction="HIGH"|"LOW"|"DIFF") -> str`
+- `explain_pair(u, v, feature_names, *, metric="cosine"|"l1", top_k=15, block_slices=None, labels=("Doc A", "Doc B")) -> PairExplanation`
+- `explain_outliers(text, frames, spans, feature_names, *, top_k=5, z_threshold=2.0, max_drivers=4, max_snippet_chars=160) -> OutlierReport`
+- `WithinAuthorWhitener(shrink=0.25, sqrt_rates=False, eps=1e-6)` — `.fit(X, author_ids)`, `.transform(X, l2_norm=True)`, `.score_centroids(X_query, X_ref, author_ids)`
+- `whiten_within_author(X, author_ids, *, shrink=0.25, sqrt_rates=False, X_query=None)`
+- `length_residualize(scores, n_words, mean_sent_len=None, *, fit_mask=None) -> (residuals: f64[N], beta: f64[K])`
+- `punct_vs_syntax_divergence(pu_a, lm_a, pu_b, lm_b, *, metric="cosine"|"l1", eps=1e-6, threshold=0.05) -> dict`
+- `conditional_knn_spread(what_vecs, where_vecs, *, query_what=None, query_where=None, k=16, exclude_self=True) -> dict` (`cond_err`, `cond_spread`, `neighbor_indices`, `neighbor_scores`)
+- `intra_doc_dispersion(text_or_chunks, *, words=None, morph_suffixes=(), morph_prefixes=(), chunk_words=300, stride=150, min_chunk_words=60, x_scale="dual_edge_log", lang_agnostic=True) -> DispersionReport` (`ChunkDispersion`, `.to_dict()`, `.to_markdown()`)
+- `flag_relative_contrast_spikes(probs, *, hard_threshold=0.70, min_prob=0.15, min_delta=0.15, min_ratio=5.0, min_windows=3, median_floor=0.02) -> dict` *(H106b Mode C window-spike detector)*
+- `fuse_symz_scores(score_matrices, weights=None, *, apply_symz=True) -> f32[Q, P]` *(per-block `SymZ` late fusion with auto-normalized weights)*
+
+---
+
+## 3. Common Pitfalls (Read Before Writing Code)
+
+1. **C-contiguous `float32` required:** `fit_standard_scaler`, `standardize_clip_l2`, `symz_topk`, and `csls_topk` require C-contiguous `np.float32` 2D arrays. Wrap inputs with `np.ascontiguousarray(x, dtype=np.float32)`.
+2. **Exact classical metric names:** Use `"wurzburg_cos"` (not `"wurzburg"`). Full set: `"burrows_l1"`, `"wurzburg_cos"`, `"canberra"`, `"ruzicka"`, `"quadratic_l2"`.
+3. **`has_prosody` mask:** `extract_prosodic_batch` returns all zeros for documents with fewer than `min_sents` (default `5`) sentences with `>= 3` alphabetic words. Always inspect `has_prosody` (`uint8`) before trusting zero rows.
+4. **`float64` from `extract_features_v2_batch`:** Dense stats are returned as `float64[N, 27]`; cast to `float32` before passing to scalers or retrieval kernels.
+5. **Markdown / RST before AI-detection features:** Flattening bulleted lists with bare spaces creates artificial run-on sentences. Call `normalize_structured_text_batch(texts)` before `extract_ai_distill_batch`.
+6. **Concatenate short posts per author:** For attribution, group short social posts per author (`>= 300–500` words per indexed profile).
+7. **Avoid `N × N` matrices above `N = 2,000`:** Use `symz_topk`, `csls_topk`, or `CorpusIndex.cross_check(mutual_only=True)` (`O(N_pool)` thread-local RAM).
+8. **`polar_2d_fan` requires even `n_bins >= 2`:** Default `n_bins=8` gives 2 radial log-length rings × 4 angular sectors.
+9. **Fit `WithinAuthorWhitener` strictly on reference docs:** Never pass held-out query docs into `.fit()` or `fit_fw_masked_bigrams()` to prevent reference-pool leakage.
+
+---
+
+## 4. Scope & Failure Modes (Advise Users Honestly)
+
+- **Best fit:** same-register or moderate-shift attribution (`>= 300–500` words/profile), large-pool triage (`1k–100k+`), paraphrase-/homoglyph-robust `481d` features for external AI detectors, intrinsic splice scans (`>= 800` words), and CPU-only/offline/low-resource workflows.
+- **Weak / failure modes:** texts `< 100–150` words or `< 5` sentences (concatenate posts first); extreme cross-register blind search into `10k+` pools (shortlist/triage only — narrow pool with metadata and use `registers=[...]`); heavily copy-edited/translated/LLM-rewritten prose; standalone calibrated AI probability without an external trained classifier; code/table/URL-heavy text (normalize first); and high-stakes legal/disciplinary proof (corroborating triage only — always report `gap_to_next` and `conflict_score`).
