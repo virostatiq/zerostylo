@@ -2,6 +2,13 @@
 
 All notable changes to `zerostylo` are documented in this file.
 
+## [0.4.0] - 2027-01-02
+
+### Added
+- **Unified Slovenian `685d` AI-Detection Helpers (`zerostylo.sl_ai`):** Added `SL_685_SCHEMA = "sl_685_v1"`, `sl_685_feature_names()`, `extract_sl_685_batch()`, and `SlAiDetector` (symmetric with `zerostylo.en_ai`). Combines `prosody` P96 + DYN96 + `has_prosody` (`193d`), `TrackA` (`278d`), `L1_shuffle_excess` (`30d`), `TrackB_SL` (`173d`), `polar_rigidity` (`3d`, `sl_tier1`), and raw-surface `typography_stats` (`8d`) with lazy `lightgbm` loading and `flag_relative_contrast_spikes()` scanning.
+- **Manifest & Feature-Schema Guards (`v1.0.0` readiness):** Added `EN_492_SCHEMA = "en_492_v1"`, `verify_model_manifest()`, and optional `manifest_path=` verification (`schema_version`, `min_zerostylo_version`, `sha256`) on both `EnAiDetector` and `SlAiDetector`.
+- **Rust Tokenizer Class Docstrings:** Added `///` class-level docstrings to `RustSkeletonTokenizer` and `RustEnglishSkeletonTokenizer`.
+
 ## [0.3.1] - 2026-12-31
 
 ### Added

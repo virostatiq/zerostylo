@@ -20,7 +20,10 @@ from zerostylo._zerostylo import (
     typography_stat_names,
 )
 from zerostylo.explain import flag_relative_contrast_spikes
+from zerostylo.sl_ai import verify_model_manifest
 from zerostylo.vocabs import load_vocab
+
+EN_492_SCHEMA = "en_492_v1"
 
 _EN_FW_CACHE: list[str] | None = None
 
@@ -119,9 +122,28 @@ class EnAiDetector:
 
     ``lightgbm`` is imported lazily so ``zerostylo`` remains strictly ``numpy``-only
     when this class is not used. Pass an already-loaded booster or a ``.txt`` model path.
+    Optionally pass ``manifest_path`` to enforce schema version, minimum ``zerostylo``
+    version, and SHA-256 verification before loading.
     """
 
-    def __init__(self, model_path: str | Path | None = None, *, booster: Any | None = None) -> None:
+    SCHEMA_VERSION = EN_492_SCHEMA
+
+    def __init__(
+        self,
+        model_path: str | Path | None = None,
+        *,
+        booster: Any | None = None,
+        manifest_path: str | Path | None = None,
+    ) -> None:
+        self.manifest: dict[str, Any] | None = None
+        if manifest_path is not None:
+            if model_path is None:
+                raise ValueError("`model_path` is required when `manifest_path` is provided.")
+            from zerostylo import __version__
+
+            self.manifest = verify_model_manifest(
+                model_path, manifest_path, EN_492_SCHEMA, __version__
+            )
         if booster is not None:
             self.booster = booster
         elif model_path is not None:

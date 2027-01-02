@@ -38,6 +38,7 @@ Measured in release mode (`32` CPU threads, `N = 2,000` short ~150-word syntheti
 | **RAID** (EN, 11 LLMs, 8 attacks) | AI detection (`LOMO` / `LORO` / `Atk`) | `track_a + track_b_en + shuffle_excess` + external `LightGBM` | **`0.9902` / `0.8942` / `0.9762`** | `paraphrase 0.973`, zero neural weights |
 | **EditLens ICLR** (EN, 2025 LLMs) | Human vs. AI / Edit detection | `track_a + track_b_en + shuffle_excess` + external `LightGBM` | **`0.9928` / `0.8976`** | `llama` OOD `0.9304 / 0.8844` |
 | **Late-2026 Frontier EN** (10 pre-2022 genres, `Mode A` & `Mode C`) | Opus 5.5/5.6 & Gemini 4 / Blind `gpt-5.5`, `deepseek-v4-pro`, `grok-4.7` | `extract_en_492_batch` (`492d`) + external 3-class `LightGBM` | **`0.9506` / `0.9233` AUC** | `0.23%` pre-2022 FPR@85% (`0/1,162` ESL, `Top-1 0.967`) |
+| **Late-2026 Frontier SL (`H107`)** (`≤2022` theses & columns, `Mode A` & `Mode C`) | Unseen Opus 5.5/5.6 & Gemini 4 Neon splices | `674d` (`extract_sl_685_batch[:, :674]`) + external `LightGBM` | **`0.9519` (`A 0.9988`, `C 0.9050`)** | **`0.00%` `≤2022` col FPR@85%** (`0/274`), `0.80%` theses (`2/250`), `Top-1 0.925` |
 | **SloLitAA** (SL literary, 20 authors) | Authorship (`LOBO` / Work F1) | `fw_rate` (`0M` neural) + external `LinearSVC` | **`0.9608` / `1.0000`** | Zero literary training |
 | **siParl 4.0** (SL parliament, 1990–2022) | Speaker-disjoint Age & Ideology | `fw_rate` + external linear probe | **Age `r=0.644` / Ideo `0.840` AUC** | `2017–2020` window (beats TF-IDF on Age) |
 

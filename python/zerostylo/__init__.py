@@ -57,9 +57,17 @@ from zerostylo._zerostylo import (
     zscore_by_corpus,
 )
 from zerostylo.en_ai import (
+    EN_492_SCHEMA,
     EnAiDetector,
     en_492_feature_names,
     extract_en_492_batch,
+)
+from zerostylo.sl_ai import (
+    SL_685_SCHEMA,
+    SlAiDetector,
+    extract_sl_685_batch,
+    sl_685_feature_names,
+    verify_model_manifest,
 )
 from zerostylo.explain import (
     ChunkDispersion,
@@ -96,7 +104,7 @@ transform_tfidf_batch = transform_tfidf_batch_rs
 fit_standard_scaler = fit_standard_scaler_rs
 standardize_clip_l2 = standardize_clip_l2_rs
 
-__version__ = "0.3.1"
+__version__ = "0.4.0"
 
 __all__ = [
     "__version__",
@@ -132,9 +140,15 @@ __all__ = [
     "ai_distill_feature_names",
     "ai_distill_sl_feature_names",
     "shuffle_excess_feature_names",
+    "EN_492_SCHEMA",
+    "SL_685_SCHEMA",
     "en_492_feature_names",
     "extract_en_492_batch",
     "EnAiDetector",
+    "sl_685_feature_names",
+    "extract_sl_685_batch",
+    "SlAiDetector",
+    "verify_model_manifest",
     # Unified features & spectrograms
     "extract_features_v2_batch",
     "dense_stat_names",

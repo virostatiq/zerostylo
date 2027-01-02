@@ -102,6 +102,7 @@ fn char_hash_word_en(word_low: &str, n_buckets: usize) -> [i16; 4] {
 
 use crate::text_norm::normalize_confusables_str;
 
+/// Zero-NLP English morphological-skeleton tokenizer with optional char-hash stream.
 #[pyclass]
 pub struct RustEnglishSkeletonTokenizer {
     tok_to_id: AHashMap<String, i16>,

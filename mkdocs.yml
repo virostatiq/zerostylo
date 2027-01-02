@@ -79,6 +79,7 @@ nav:
       - Overview: api/index.md
       - Core Rust Primitives: api/core.md
       - English 492d AI Detector: api/en-ai.md
+      - Slovenian 685d AI Detector: api/sl-ai.md
       - Explainability & Whitening: api/explain.md
       - Corpus Index: api/corpus-index.md
       - Built-in Vocabularies: api/vocabs.md

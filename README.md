@@ -260,7 +260,7 @@ Measured on full multi-thousand-document research corpora:
 | Text normalization | `normalize_structured_text`, `normalize_structured_text_batch` |
 | Skeleton tokenizers | `SkeletonTokenizer`, `EnglishSkeletonTokenizer` (`normalize_confusables=True`) |
 | Prosody & spans | `extract_prosodic_features`, `extract_prosodic_batch`, `extract_sentence_frames`, `prosody_frame_names`, `prosody_feature_names` |
-| AI-detection primitives | `extract_ai_distill_batch`, `extract_ai_distill_sl_batch`, `extract_shuffle_excess_batch`, `extract_typography_stats_batch`, `extract_en_492_batch`, `EnAiDetector`, `ai_distill_feature_names`, `ai_distill_sl_feature_names`, `shuffle_excess_feature_names`, `typography_stat_names`, `en_492_feature_names`, `flag_relative_contrast_spikes` |
+| AI-detection primitives | `extract_ai_distill_batch`, `extract_ai_distill_sl_batch`, `extract_shuffle_excess_batch`, `extract_typography_stats_batch`, `extract_en_492_batch`, `extract_sl_685_batch`, `EnAiDetector`, `SlAiDetector`, `EN_492_SCHEMA`, `SL_685_SCHEMA`, `verify_model_manifest`, `ai_distill_feature_names`, `ai_distill_sl_feature_names`, `shuffle_excess_feature_names`, `typography_stat_names`, `en_492_feature_names`, `sl_685_feature_names`, `flag_relative_contrast_spikes` |
 | Features & spectrograms | `extract_features_v2_batch`, `dense_stat_names`, `extract_spectrogram_soft_batch`, `extract_spectrogram_3scale_batch` |
 | TF-IDF & scaling | `fit_tfidf_vocab`, `transform_tfidf_batch`, `fit_standard_scaler`, `standardize_clip_l2` |
 | Classical & retrieval | `zscore_by_corpus`, `rank_probit_transform`, `classical_similarity_matrix`, `general_impostors_matrix`, `symz_matrix`, `symz_topk`, `csls_topk` |

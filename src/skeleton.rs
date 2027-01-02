@@ -65,6 +65,7 @@ fn len_bin(n: usize) -> u8 {
 
 use crate::text_norm::normalize_confusables_str;
 
+/// Zero-NLP Slovenian morphological-skeleton tokenizer with confusable/ZWS normalization.
 #[pyclass]
 pub struct RustSkeletonTokenizer {
     tok_to_id: AHashMap<String, i16>,
